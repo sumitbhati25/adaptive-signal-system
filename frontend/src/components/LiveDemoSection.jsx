@@ -22,26 +22,36 @@ export default function LiveDemoSection() {
 
   const { backendData, connected, sendOverride } = useTrafficStream(useBackend);
 
+  const backendLanes = backendData?.lanes ?? backendData;
+  const hasLiveLanes = Boolean(
+    useBackend &&
+      connected &&
+      backendLanes &&
+      typeof backendLanes === 'object' &&
+      backendLanes.North
+  );
+
   const computed = useMemo(() => {
-    const directions = Object.keys(lanes);
+    const sourceLanes = hasLiveLanes ? backendLanes : lanes;
+    const directions = Object.keys(sourceLanes);
     const metrics = {};
     let totalCombined = 0;
 
     directions.forEach((dir) => {
-      const l = lanes[dir];
+      const l = sourceLanes[dir] || INITIAL_LANES[dir];
       const density =
-        l.cars * WEIGHTS.cars +
-        l.bikes * WEIGHTS.bikes +
-        l.buses * WEIGHTS.buses +
-        l.trucks * WEIGHTS.trucks;
+        (l.cars ?? 0) * WEIGHTS.cars +
+        (l.bikes ?? 0) * WEIGHTS.bikes +
+        (l.buses ?? 0) * WEIGHTS.buses +
+        (l.trucks ?? 0) * WEIGHTS.trucks;
 
       const rawEmission =
-        l.cars * EMISSION_FACTORS.cars +
-        l.bikes * EMISSION_FACTORS.bikes +
-        l.buses * EMISSION_FACTORS.buses +
-        l.trucks * EMISSION_FACTORS.trucks;
+        (l.cars ?? 0) * EMISSION_FACTORS.cars +
+        (l.bikes ?? 0) * EMISSION_FACTORS.bikes +
+        (l.buses ?? 0) * EMISSION_FACTORS.buses +
+        (l.trucks ?? 0) * EMISSION_FACTORS.trucks;
 
-      const emissionPressure = Number(((rawEmission * (l.wait / 60)) / 10).toFixed(1));
+      const emissionPressure = Number(((rawEmission * ((l.wait ?? 0) / 60)) / 10).toFixed(1));
       const combined = (1 - emissionWeight) * density + emissionWeight * emissionPressure;
 
       metrics[dir] = { density, emissionPressure, combined };
@@ -50,9 +60,12 @@ export default function LiveDemoSection() {
 
     const cycleBudget = 120;
     directions.forEach((dir) => {
-      if (cameraFault !== 'NORMAL') {
+      const activeFault = hasLiveLanes && backendData?.cameraFault ? backendData.cameraFault : cameraFault;
+      const isEmergency = Boolean(sourceLanes[dir]?.emergency);
+
+      if (activeFault !== 'NORMAL') {
         metrics[dir].green = 30;
-      } else if (lanes[dir].emergency) {
+      } else if (isEmergency) {
         metrics[dir].green = 60;
       } else {
         const share = totalCombined > 0 ? metrics[dir].combined / totalCombined : 0.25;
@@ -61,17 +74,17 @@ export default function LiveDemoSection() {
     });
 
     return metrics;
-  }, [lanes, emissionWeight, cameraFault]);
+  }, [hasLiveLanes, backendLanes, backendData, lanes, emissionWeight, cameraFault]);
 
   useEffect(() => {
-    if (isPaused || (useBackend && connected)) return;
+    if (isPaused || hasLiveLanes) return;
     const interval = setInterval(() => {
       setTimer((prev) => {
         if (prev <= 1) {
           const order = ['North', 'East', 'South', 'West'];
           const nextDir = order[(order.indexOf(activePhase) + 1) % order.length];
           setActivePhase(nextDir);
-          return computed[nextDir].green;
+          return computed[nextDir]?.green ?? 30;
         }
         return prev - 1;
       });
@@ -97,25 +110,45 @@ export default function LiveDemoSection() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isPaused, activePhase, computed, useBackend, connected]);
+  }, [isPaused, activePhase, computed, hasLiveLanes]);
 
-  const currentLanes = useBackend && connected && backendData ? backendData.lanes : lanes;
-  const currentPhase = useBackend && connected && backendData ? backendData.activePhase : activePhase;
-  const currentTimer = useBackend && connected && backendData ? backendData.remainingSeconds : timer;
-  const currentFault = useBackend && connected && backendData ? backendData.cameraFault : cameraFault;
+  const currentLanes = hasLiveLanes ? backendLanes : lanes;
+  const currentPhase = hasLiveLanes && backendData?.activePhase ? backendData.activePhase : activePhase;
+  const currentTimer =
+    hasLiveLanes && backendData?.remainingSeconds !== undefined
+      ? backendData.remainingSeconds
+      : timer;
+  const currentFault =
+    hasLiveLanes && backendData?.cameraFault ? backendData.cameraFault : cameraFault;
 
   const updateCount = (dir, type, delta) => {
+    const baseLane = currentLanes[dir] || lanes[dir] || INITIAL_LANES[dir];
+    const nextValue = Math.max(0, Math.min(40, (baseLane[type] ?? 0) + delta));
+
+    if (useBackend && connected && typeof sendOverride === 'function') {
+      sendOverride({
+        direction: dir,
+        [type]: nextValue,
+        lanes: {
+          [dir]: {
+            ...baseLane,
+            [type]: nextValue,
+          },
+        },
+      });
+    }
+
     setLanes((prev) => ({
       ...prev,
       [dir]: {
-        ...prev[dir],
-        [type]: Math.max(0, Math.min(40, prev[dir][type] + delta)),
+        ...(prev[dir] || INITIAL_LANES[dir]),
+        [type]: nextValue,
       },
     }));
   };
 
   const triggerEmergency = (dir) => {
-    if (useBackend && connected) {
+    if (useBackend && connected && typeof sendOverride === 'function') {
       sendOverride({ emergencyDirection: dir });
     }
     setLanes((prev) => {
@@ -131,7 +164,7 @@ export default function LiveDemoSection() {
 
   const handleFaultChange = (mode) => {
     setCameraFault(mode);
-    if (useBackend && connected) {
+    if (useBackend && connected && typeof sendOverride === 'function') {
       sendOverride({ cameraFault: mode });
     }
   };
@@ -142,6 +175,9 @@ export default function LiveDemoSection() {
     setTimer(44);
     setCameraFault('NORMAL');
     setIsPaused(false);
+    if (useBackend && connected && typeof sendOverride === 'function') {
+      sendOverride({ reset: true, lanes: INITIAL_LANES, cameraFault: 'NORMAL' });
+    }
   };
 
   return (
@@ -238,12 +274,12 @@ export default function LiveDemoSection() {
             <SignalBeacon position="bottom-[36%] left-28" active={currentPhase === 'West'} />
 
             <div className="absolute top-6 left-1/2 -translate-x-1/2 flex flex-col gap-1 text-xs">
-              {Array.from({ length: Math.min(8, Math.ceil(currentLanes.North.cars / 2)) }).map((_, i) => (
+              {Array.from({ length: Math.min(8, Math.ceil((currentLanes.North?.cars ?? 0) / 2)) }).map((_, i) => (
                 <span key={i}>🚗 🏍️</span>
               ))}
             </div>
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col gap-1 text-xs">
-              {Array.from({ length: Math.min(8, Math.ceil(currentLanes.South.cars / 2)) }).map((_, i) => (
+              {Array.from({ length: Math.min(8, Math.ceil((currentLanes.South?.cars ?? 0) / 2)) }).map((_, i) => (
                 <span key={i}>🚗 🏍️</span>
               ))}
             </div>
@@ -298,8 +334,8 @@ export default function LiveDemoSection() {
           </h3>
 
           {Object.keys(currentLanes).map((dir) => {
-            const lane = currentLanes[dir];
-            const stats = computed[dir];
+            const lane = currentLanes[dir] || INITIAL_LANES[dir] || {};
+            const stats = computed[dir] || { green: 30, emissionPressure: 0 };
             const greenVal = lane.green ?? stats.green;
             const emisVal = lane.emissionPressure ?? stats.emissionPressure;
             const isGreen = currentPhase === dir;
@@ -320,7 +356,7 @@ export default function LiveDemoSection() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs text-slate-400">wait {lane.wait}s</span>
+                    <span className="font-mono text-xs text-slate-400">wait {lane.wait ?? 0}s</span>
                     <button
                       onClick={() => triggerEmergency(dir)}
                       className={`text-xs px-2.5 py-1 rounded border transition-colors ${
@@ -352,7 +388,7 @@ export default function LiveDemoSection() {
                         −
                       </button>
                       <span className="font-mono text-slate-200">
-                        {v.icon} {lane[v.key]}
+                        {v.icon} {lane[v.key] ?? 0}
                       </span>
                       <button
                         onClick={() => updateCount(dir, v.key, 1)}
