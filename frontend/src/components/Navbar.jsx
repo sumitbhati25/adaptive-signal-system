@@ -9,7 +9,6 @@ export default function Navbar() {
     { label: 'Comparison', href: '#comparison' },
     { label: 'Impact', href: '#impact' },
     { label: 'Tech', href: '#tech' },
-    { label: 'Team', href: '#team' },
   ];
 
   return (

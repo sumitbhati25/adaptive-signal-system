@@ -7,7 +7,6 @@ import {
   LITERATURE_COMPARISON,
   IMPACT_TABS,
   TECH_STACK,
-  TEAM_MEMBERS,
 } from './data/projectData';
 
 export default function App() {
@@ -186,7 +185,7 @@ export default function App() {
         </div>
       </section>
 
-      <section id="tech" className="max-w-7xl mx-auto px-6 py-24 border-b border-slate-800/80">
+      <section id="tech" className="max-w-7xl mx-auto px-6 py-24">
         <p className="font-mono text-xs tracking-widest text-emerald-400 uppercase mb-3">
           07 · TECHNOLOGY
         </p>
@@ -201,29 +200,6 @@ export default function App() {
             </div>
           ))}
         </div>
-      </section>
-
-      <section id="team" className="max-w-7xl mx-auto px-6 py-24">
-        <p className="font-mono text-xs tracking-widest text-emerald-400 uppercase mb-3">
-          08 · TEAM
-        </p>
-        <h2 className="text-3xl sm:text-4xl font-bold text-white mb-12">The people behind ASS</h2>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-          {TEAM_MEMBERS.map((member) => (
-            <div key={member.roll} className="bg-[#0d131f] border border-slate-800 rounded-xl p-6">
-              <div className="w-11 h-11 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-mono font-bold text-sm flex items-center justify-center mb-4">
-                {member.initials}
-              </div>
-              <h3 className="font-bold text-white text-base">{member.name}</h3>
-              <p className="font-mono text-xs text-slate-400 mt-1">{member.roll}</p>
-            </div>
-          ))}
-        </div>
-
-        <p className="text-xs text-slate-500 font-mono">
-          Supervised by Ms. Aradhna Saini · Assistant Professor, Dept. of CSE · G.L. Bajaj Institute of Technology & Management
-        </p>
       </section>
     </div>
   );

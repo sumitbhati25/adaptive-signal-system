@@ -136,10 +136,3 @@ export const TECH_STACK = [
     desc: "No extra roadside hardware — camera health and emission modules run fully in software."
   }
 ];
-
-export const TEAM_MEMBERS = [
-  { initials: "SB", name: "Sumit Bhati", roll: "2301920100324" },
-  { initials: "SC", name: "Sumit Chaubey", roll: "2301920100325" },
-  { initials: "Y", name: "Yanshika", roll: "2301920100367" },
-  { initials: "SM", name: "Siddhant Mishra", roll: "2301920100313" }
-];

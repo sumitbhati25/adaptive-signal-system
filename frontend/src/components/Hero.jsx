@@ -12,10 +12,6 @@ export default function Hero() {
     <section className="max-w-7xl mx-auto px-6 pt-20 pb-24 border-b border-slate-800/80">
       <div className="grid lg:grid-cols-12 gap-12 items-center">
         <div className="lg:col-span-7">
-          <p className="font-mono text-xs tracking-widest text-emerald-400 uppercase mb-6">
-            B.TECH CSE · G.L. BAJAJ INSTITUTE · 2026-27
-          </p>
-
           <h1 className="text-5xl sm:text-6xl font-bold tracking-tight leading-[1.1] text-white mb-6">
             Traffic lights that{' '}
             <span className="text-emerald-400">see</span>,{' '}
