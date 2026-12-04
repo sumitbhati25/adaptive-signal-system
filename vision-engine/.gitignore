@@ -1,0 +1,27 @@
+cat << 'EOF' > .gitignore
+# Dependencies & builds
+node_modules/
+frontend/dist/
+frontend/build/
+
+# Environment & secrets
+.env
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Model weights & media
+vision-engine/weights/*.pt
+*.mp4
+*.avi
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+EOF
