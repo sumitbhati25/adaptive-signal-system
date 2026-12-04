@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 
-const API_BASE = 'http://localhost:5001/api/traffic';
+const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
+const API_BASE = `${BASE_URL.replace(/\/+$/, '')}/api/traffic`;
+
 
 export function useTrafficStream(isLiveBackend) {
   const [backendData, setBackendData] = useState(null);
