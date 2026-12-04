@@ -55,6 +55,26 @@ class TestSignalEngine(unittest.TestCase):
         self.assertGreater(state["lanes"]["South"]["green"], state["lanes"]["North"]["green"])
         self.assertEqual(state["lanes"]["South"]["densityLevel"], "CRITICAL")
 
+    def test_auto_tick_advances_phases_and_respects_pause_and_ingest(self):
+        engine = SignalEngine()
+        self.assertTrue(engine.should_auto_tick())
+
+        initial_phase = engine.state["activePhase"]
+        initial_rem = engine.state["remainingSeconds"]
+        ticked = engine.tick()
+        self.assertEqual(ticked["remainingSeconds"], initial_rem - 1)
+        self.assertEqual(ticked["lanes"][initial_phase]["wait"], 0)
+
+        # Pause disables auto-tick
+        engine.apply_override({"paused": True})
+        self.assertFalse(engine.should_auto_tick())
+
+        # Unpause re-enables, then external ingest yields for grace period
+        engine.apply_override({"paused": False})
+        self.assertTrue(engine.should_auto_tick())
+        engine.ingest({"lanes": engine.state["lanes"]})
+        self.assertFalse(engine.should_auto_tick(external_grace_sec=3.0))
+
 
 if __name__ == "__main__":
     unittest.main()

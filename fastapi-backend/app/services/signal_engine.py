@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import datetime, timezone
+import time
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
@@ -76,6 +77,7 @@ class SignalEngine:
         self.recent_alerts: List[Dict[str, Any]] = []
         self.history: List[Dict[str, Any]] = []
         self._last_alert_signature: Optional[Tuple[str, str]] = None
+        self.last_external_ingest_ts: float = 0.0
         self.state: Dict[str, Any] = self._build_initial_state()
 
     def _build_initial_state(self) -> Dict[str, Any]:
@@ -84,6 +86,7 @@ class SignalEngine:
             "activePhase": "North",
             "signalState": "GREEN",
             "remainingSeconds": 38,
+            "paused": False,
             "cameraFault": "NORMAL",
             "emissionWeight": 0.3,
             "totalEstimatedEmissionsGrams": 0.0,
@@ -94,6 +97,7 @@ class SignalEngine:
             "recentAlerts": [],
         }
         self._recompute_metrics(state)
+        state["remainingSeconds"] = state["lanes"][state["activePhase"]]["green"]
         return state
 
     def _recompute_metrics(self, state: Dict[str, Any]) -> None:
@@ -248,6 +252,7 @@ class SignalEngine:
 
     def ingest(self, payload: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
         """Update intersection state from YOLOv8 vision engine telemetry."""
+        self.last_external_ingest_ts = time.monotonic()
         prev_alert_id = (self.state.get("emergencyAlert") or {}).get("id")
 
         camera_health = payload.get("cameraHealth") or {}
@@ -327,6 +332,9 @@ class SignalEngine:
         if payload.get("emissionWeight") is not None:
             self.state["emissionWeight"] = float(payload["emissionWeight"])
 
+        if payload.get("paused") is not None:
+            self.state["paused"] = bool(payload["paused"])
+
         self._recompute_metrics(self.state)
         self._record_history_snapshot()
 
@@ -336,8 +344,18 @@ class SignalEngine:
         )
         return self.get_state(), emitted_alert
 
+    def should_auto_tick(self, external_grace_sec: float = 3.0) -> bool:
+        """Return True when the backend should advance the signal phase automatically."""
+        if self.state.get("paused"):
+            return False
+        if self.last_external_ingest_ts > 0 and (
+            time.monotonic() - self.last_external_ingest_ts
+        ) < external_grace_sec:
+            return False
+        return True
+
     def tick(self) -> Dict[str, Any]:
-        """Advance the intersection signal state by 1 second (used by live dashboard loop)."""
+        """Advance the intersection signal state by 1 second and recalculate timings."""
         active = self.state["activePhase"]
         signal_state = self.state.get("signalState", "GREEN")
 
@@ -345,6 +363,9 @@ class SignalEngine:
             lane = self.state["lanes"][direction]
             if direction == active and signal_state == "GREEN":
                 lane["wait"] = 0
+                # Gradually clear queued vehicles while green is active
+                if lane.get("cars", 0) > 0:
+                    lane["cars"] = max(0, int(lane["cars"]) - 1)
             else:
                 lane["wait"] = int(lane.get("wait", 0)) + 1
 

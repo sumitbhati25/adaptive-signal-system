@@ -52,6 +52,7 @@ class TrafficOverrideRequest(BaseModel):
     clearEmergencyDirection: Optional[Direction] = None
     cameraFault: Optional[CameraStatus] = None
     emissionWeight: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    paused: Optional[bool] = None
     reset: bool = False
 
 
@@ -71,6 +72,7 @@ class IntersectionStateResponse(BaseModel):
     activePhase: Direction
     signalState: str
     remainingSeconds: int
+    paused: bool = False
     cameraFault: CameraStatus
     emissionWeight: float
     totalEstimatedEmissionsGrams: float

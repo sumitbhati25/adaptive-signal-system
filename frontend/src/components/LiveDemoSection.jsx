@@ -260,9 +260,17 @@ export default function LiveDemoSection() {
       : timer;
   const currentFault =
     hasLiveLanes && backendData?.cameraFault ? backendData.cameraFault : cameraFault;
+  const currentPaused =
+    hasLiveLanes && typeof backendData?.paused === 'boolean' ? backendData.paused : isPaused;
   const recentAlerts = hasLiveLanes
     ? backendData?.recentAlerts || []
     : localAlerts;
+
+  useEffect(() => {
+    if (hasLiveLanes && typeof backendData?.emissionWeight === 'number') {
+      setEmissionWeight(backendData.emissionWeight);
+    }
+  }, [hasLiveLanes, backendData?.emissionWeight]);
 
   const updateCount = (dir, type, delta) => {
     const baseLane = currentLanes[dir] || lanes[dir] || INITIAL_LANES[dir];
@@ -352,6 +360,14 @@ export default function LiveDemoSection() {
     setEmissionWeight(val);
     if (useBackend && connected) {
       sendOverride({ emissionWeight: val });
+    }
+  };
+
+  const togglePause = () => {
+    const nextPaused = !currentPaused;
+    setIsPaused(nextPaused);
+    if (useBackend && connected) {
+      sendOverride({ paused: nextPaused });
     }
   };
 
@@ -470,10 +486,10 @@ export default function LiveDemoSection() {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setIsPaused(!isPaused)}
+                  onClick={togglePause}
                   className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs px-3.5 py-1.5 rounded-lg"
                 >
-                  {isPaused ? 'Resume' : 'Pause'}
+                  {currentPaused ? 'Resume' : 'Pause'}
                 </button>
                 <button
                   onClick={resetDemo}

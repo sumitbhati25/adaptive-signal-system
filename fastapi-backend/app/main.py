@@ -56,12 +56,34 @@ async def _publish_state(state: dict, new_alert: dict | None = None, record_hist
     await ws_manager.broadcast(state)
 
 
+async def _auto_tick_loop() -> None:
+    """Advance signal timings every 1s when not paused and no external YOLO stream is active."""
+    while True:
+        await asyncio.sleep(1.0)
+        try:
+            if engine.should_auto_tick():
+                state = engine.tick()
+                await _publish_state(state)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Push initial state to Firebase on startup."""
+    """Push initial state to Firebase and run background adaptive signal ticker."""
     initial = engine.get_state(firebase_connected=firebase_service.enabled)
     firebase_service.sync_live_state(initial)
-    yield
+    ticker_task = asyncio.create_task(_auto_tick_loop())
+    try:
+        yield
+    finally:
+        ticker_task.cancel()
+        try:
+            await ticker_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
