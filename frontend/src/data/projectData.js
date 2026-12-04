@@ -46,7 +46,7 @@ export const METHODOLOGY_STEPS = [
     title: "Signal Optimization Engine",
     tag: "DECISION",
     isNovel: false,
-    description: "Combines density and emission-pressure scores to allocate green durations within min/max bounds, yellow intervals, and emergency overrides."
+    description: "Combines density, emission-pressure, and waiting time to allocate green durations within min/max bounds, enforcing emergency priority (Fire Truck > Ambulance > Police)."
   },
   {
     id: "08",
@@ -57,10 +57,10 @@ export const METHODOLOGY_STEPS = [
   },
   {
     id: "09",
-    title: "Database & Dashboard",
-    tag: "STORAGE & UI",
+    title: "FastAPI, Firebase & Dashboard",
+    tag: "REALTIME & UI",
     isNovel: false,
-    description: "Logs vehicle counts, timings, emission metrics, and camera health events to MySQL while streaming live telemetry to the React dashboard."
+    description: "Streams telemetry via FastAPI REST/WebSockets and syncs live state, emergency alerts, and history to Firebase Realtime Database for the React dashboard."
   }
 ];
 
@@ -112,23 +112,23 @@ export const TECH_STACK = [
   },
   {
     category: "BACKEND",
-    title: "Node.js · Express.js",
-    desc: "RESTful services and business logic for video requests, traffic data and signal timing."
+    title: "Python · FastAPI · WebSockets",
+    desc: "High-performance async REST & WebSocket APIs for telemetry ingestion, signal optimization, and emergency preemption."
   },
   {
     category: "FRONTEND",
-    title: "React.js",
-    desc: "Real-time dashboard: vehicle count, lane density, signal status and alerts."
+    title: "React.js · Tailwind CSS",
+    desc: "Real-time dashboard displaying vehicle counts, lane density, CO2 emissions, signal timings, and emergency alerts."
   },
   {
-    category: "DATABASE",
-    title: "MySQL",
-    desc: "Traffic data, detections, signal timings and logs for historical analysis and reporting."
+    category: "REALTIME DATABASE",
+    title: "Firebase Realtime Database",
+    desc: "Low-latency cloud sync for live intersection state, emergency alert feeds, and historical traffic snapshots."
   },
   {
     category: "APIS / TESTING",
-    title: "REST APIs · Postman",
-    desc: "Expose and consume module APIs; validate them with Postman."
+    title: "OpenAPI (Swagger) · Unit Tests",
+    desc: "Auto-documented FastAPI endpoints at /docs with deterministic unit tests for density, emissions, and emergency priority."
   },
   {
     category: "HARDWARE",
