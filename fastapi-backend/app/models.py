@@ -77,6 +77,7 @@ class IntersectionStateResponse(BaseModel):
     emissionWeight: float
     totalEstimatedEmissionsGrams: float
     firebaseConnected: bool
+    wsSupported: bool = True
     updatedAt: str
     emergencyAlert: Optional[Dict[str, Any]] = None
     lanes: Dict[str, Dict[str, Any]]

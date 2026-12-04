@@ -21,8 +21,52 @@ export function useTrafficStream(isLiveBackend) {
     let ws = null;
     let pollTimer = null;
     let firebaseEs = null;
+    let wsAttempted = false;
 
-    const fetchLiveState = async () => {
+    const startPolling = () => {
+      if (pollTimer) return;
+      pollTimer = setInterval(fetchLiveState, 1000);
+    };
+
+    const connectWebSocket = () => {
+      if (wsAttempted || isDisposed) return;
+      wsAttempted = true;
+      try {
+        ws = new WebSocket(WS_URL);
+        ws.onopen = () => {
+          if (!isDisposed) {
+            setConnected(true);
+            setTransport('websocket');
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+          }
+        };
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (!isDisposed) {
+              setBackendData(data);
+              setConnected(true);
+              setTransport('websocket');
+            }
+          } catch {
+            // ignore non-JSON frames
+          }
+        };
+        ws.onerror = () => {
+          startPolling();
+        };
+        ws.onclose = () => {
+          if (!isDisposed) startPolling();
+        };
+      } catch {
+        startPolling();
+      }
+    };
+
+    async function fetchLiveState() {
       try {
         const res = await fetch(`${API_BASE}/live`);
         if (!res.ok) throw new Error('Network error');
@@ -31,19 +75,17 @@ export function useTrafficStream(isLiveBackend) {
           setBackendData(data);
           setConnected(true);
           setTransport((prev) => (prev === 'websocket' || prev === 'firebase' ? prev : 'rest'));
+          // Only upgrade to WebSocket if the backend explicitly advertises /ws/traffic support
+          if (data?.wsSupported && !wsAttempted) {
+            connectWebSocket();
+          }
         }
       } catch {
         if (!isDisposed) {
           setConnected(false);
         }
       }
-    };
-
-    const startPolling = () => {
-      if (pollTimer) return;
-      fetchLiveState();
-      pollTimer = setInterval(fetchLiveState, 1000);
-    };
+    }
 
     // Optional direct Firebase Realtime Database SSE subscription
     if (FIREBASE_DB_URL) {
@@ -62,43 +104,12 @@ export function useTrafficStream(isLiveBackend) {
           }
         });
       } catch {
-        // fall through to WebSocket + REST
+        // fall through to REST/WS
       }
     }
 
-    // Primary real-time channel: FastAPI WebSocket with REST fallback
-    try {
-      ws = new WebSocket(WS_URL);
-      ws.onopen = () => {
-        if (!isDisposed) {
-          setConnected(true);
-          setTransport('websocket');
-        }
-      };
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (!isDisposed) {
-            setBackendData(data);
-            setConnected(true);
-            setTransport('websocket');
-          }
-        } catch {
-          // ignore non-JSON frames
-        }
-      };
-      ws.onerror = () => {
-        startPolling();
-      };
-      ws.onclose = () => {
-        if (!isDisposed) startPolling();
-      };
-    } catch {
-      startPolling();
-    }
-
-    // Initial REST fetch so state renders immediately while WS shakes hands
     fetchLiveState();
+    startPolling();
 
     return () => {
       isDisposed = true;

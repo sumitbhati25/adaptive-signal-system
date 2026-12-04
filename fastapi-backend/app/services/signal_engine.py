@@ -91,6 +91,7 @@ class SignalEngine:
             "emissionWeight": 0.3,
             "totalEstimatedEmissionsGrams": 0.0,
             "firebaseConnected": False,
+            "wsSupported": True,
             "updatedAt": _utc_now_iso(),
             "emergencyAlert": None,
             "lanes": deepcopy(DEFAULT_LANES),
