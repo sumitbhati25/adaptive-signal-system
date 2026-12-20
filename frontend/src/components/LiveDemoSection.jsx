@@ -1,5 +1,32 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Car,
+  Bike,
+  Bus,
+  Truck,
+  Flame,
+  Ambulance,
+  ShieldAlert,
+  Siren,
+  Play,
+  Pause,
+  RotateCcw,
+  Activity,
+  Leaf,
+  Clock,
+  Wifi,
+  Zap,
+  Database,
+  Box,
+  LayoutGrid,
+  Minus,
+  Plus,
+  AlertTriangle,
+  CheckCircle2,
+} from 'lucide-react';
 import { useTrafficStream } from '../hooks/useTrafficStream';
+import Intersection3D from './Intersection3D';
+import TiltCard3D from './TiltCard3D';
 
 const DIRECTIONS = ['North', 'East', 'South', 'West'];
 
@@ -16,12 +43,19 @@ const EMISSION_PRESSURE_FACTORS = { cars: 1.0, bikes: 0.4, buses: 3.2, trucks: 3
 
 // Strict priority hierarchy: Fire Truck > Ambulance > Police
 const EMERGENCY_TYPES = [
-  { key: 'fire_truck', label: 'Fire Truck', short: 'Fire', icon: '🚒', priority: 3 },
-  { key: 'ambulance', label: 'Ambulance', short: 'Amb', icon: '🚑', priority: 2 },
-  { key: 'police', label: 'Police', short: 'Pol', icon: '🚓', priority: 1 },
+  { key: 'fire_truck', label: 'Fire Truck', short: 'Fire', icon: Flame, priority: 3 },
+  { key: 'ambulance', label: 'Ambulance', short: 'Amb', icon: Ambulance, priority: 2 },
+  { key: 'police', label: 'Police', short: 'Pol', icon: ShieldAlert, priority: 1 },
 ];
 
 const EMERGENCY_MAP = Object.fromEntries(EMERGENCY_TYPES.map((e) => [e.key, e]));
+
+const VEHICLE_CONTROLS = [
+  { key: 'cars', label: 'Cars', icon: Car },
+  { key: 'bikes', label: 'Bikes', icon: Bike },
+  { key: 'buses', label: 'Buses', icon: Bus },
+  { key: 'trucks', label: 'Trucks', icon: Truck },
+];
 
 function classifyDensity(density) {
   if (density >= 45) return 'CRITICAL';
@@ -33,17 +67,17 @@ function classifyDensity(density) {
 function getDensityBadgeClass(level) {
   switch (level) {
     case 'CRITICAL':
-      return 'bg-red-500/15 text-red-300 border-red-500/40';
+      return 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/35';
     case 'HIGH':
-      return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+      return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35';
     case 'MODERATE':
-      return 'bg-sky-500/15 text-sky-300 border-sky-500/40';
+      return 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/35';
     default:
-      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35';
   }
 }
 
-export default function LiveDemoSection() {
+export default function LiveDemoSection({ darkMode = true }) {
   const [lanes, setLanes] = useState(INITIAL_LANES);
   const [activePhase, setActivePhase] = useState('North');
   const [signalState, setSignalState] = useState('GREEN');
@@ -53,6 +87,7 @@ export default function LiveDemoSection() {
   const [cameraFault, setCameraFault] = useState('NORMAL');
   const [useBackend, setUseBackend] = useState(false);
   const [localAlerts, setLocalAlerts] = useState([]);
+  const [viewMode, setViewMode] = useState('3d');
 
   const { backendData, connected, transport, firebaseConnected, sendOverride } =
     useTrafficStream(useBackend);
@@ -262,9 +297,7 @@ export default function LiveDemoSection() {
     hasLiveLanes && backendData?.cameraFault ? backendData.cameraFault : cameraFault;
   const currentPaused =
     hasLiveLanes && typeof backendData?.paused === 'boolean' ? backendData.paused : isPaused;
-  const recentAlerts = hasLiveLanes
-    ? backendData?.recentAlerts || []
-    : localAlerts;
+  const recentAlerts = hasLiveLanes ? backendData?.recentAlerts || [] : localAlerts;
 
   useEffect(() => {
     if (hasLiveLanes && typeof backendData?.emissionWeight === 'number') {
@@ -315,7 +348,6 @@ export default function LiveDemoSection() {
         },
       };
 
-      // Find highest-priority emergency across all lanes after toggle
       let bestDir = null;
       let bestPriority = 0;
       DIRECTIONS.forEach((d) => {
@@ -385,92 +417,139 @@ export default function LiveDemoSection() {
   };
 
   return (
-    <section id="demo" className="max-w-7xl mx-auto px-6 py-24 border-b border-slate-800/80">
-      <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
+    <section id="demo" className="relative max-w-7xl mx-auto px-4 sm:px-6 py-24">
+      {/* Subtle Ambient Section Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-[320px] w-[720px] rounded-full blur-[130px] opacity-20 dark:opacity-30"
+        style={{ background: 'linear-gradient(90deg, #2563eb 0%, #7c3aed 50%, #ea580c 100%)' }}
+      />
+
+      <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 mb-8">
         <div>
-          <p className="font-mono text-xs tracking-widest text-emerald-400 uppercase mb-3">
-            04 · LIVE DASHBOARD & SIMULATION
+          <p className="font-mono text-xs font-semibold tracking-[0.2em] text-blue-600 dark:text-blue-400 uppercase mb-3">
+            04 · Interactive 3D Command Center
           </p>
-          <h2 className="text-3xl sm:text-4xl font-bold text-white mb-3">
-            Run the intersection yourself
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight mb-3">
+            Run the intersection <span className="text-uupm-gradient">in 3D</span>
           </h2>
-          <p className="text-slate-400 max-w-2xl">
-            Monitor lane-wise counts, traffic density, idling CO₂ emissions, and dynamic green
-            timings — or dispatch Fire Trucks, Ambulances, and Police to verify priority preemption
-            (Fire Truck &gt; Ambulance &gt; Police).
+          <p className="text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
+            Drag to orbit the digital twin, toggle live vehicles, trigger camera faults, or
+            dispatch emergency units to verify priority preemption (Fire Truck &gt; Ambulance &gt;
+            Police).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {useBackend && connected && (
-            <span className="font-mono text-[11px] px-3 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300">
-              {firebaseConnected ? '🔥 Firebase Sync: Live' : `⚡ FastAPI (${transport.toUpperCase()})`}
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] px-3 py-2 rounded-xl border border-blue-500/35 bg-blue-500/10 text-blue-600 dark:text-blue-300">
+              {firebaseConnected ? (
+                <>
+                  <Database className="w-3.5 h-3.5" />
+                  Firebase Sync: Live
+                </>
+              ) : (
+                <>
+                  <Zap className="w-3.5 h-3.5" />
+                  FastAPI ({transport.toUpperCase()})
+                </>
+              )}
             </span>
           )}
           <button
+            type="button"
             onClick={() => setUseBackend(!useBackend)}
-            className={`font-mono text-xs px-4 py-2 rounded-lg border transition-colors ${
+            className={`inline-flex items-center gap-2 font-mono text-xs px-4 py-2.5 rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
               useBackend
-                ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
-                : 'bg-[#0d131f] border-slate-700 text-slate-300 hover:border-slate-500'
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                : 'glass-pill text-slate-700 dark:text-slate-200 hover:border-blue-500/40'
             }`}
           >
+            <Wifi className={`w-3.5 h-3.5 ${useBackend && connected ? 'animate-pulse' : ''}`} />
             {useBackend
               ? connected
-                ? '● FastAPI Backend: Connected'
-                : '○ FastAPI Backend: Connecting...'
+                ? 'Backend Connected'
+                : 'Connecting...'
               : 'Connect FastAPI + Firebase'}
           </button>
         </div>
       </div>
 
-      {/* Top KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <div className="bg-[#0d131f] border border-slate-800 rounded-xl p-4">
-          <p className="font-mono text-[11px] text-slate-400 uppercase">Total Vehicles</p>
-          <p className="text-2xl font-bold text-white mt-1">{computed.totalVehicles}</p>
-          <p className="text-xs text-slate-500 mt-0.5">Across 4 approach lanes</p>
-        </div>
-        <div className="bg-[#0d131f] border border-slate-800 rounded-xl p-4">
-          <p className="font-mono text-[11px] text-slate-400 uppercase">Intersection Density</p>
-          <p className="text-2xl font-bold text-emerald-400 mt-1">{computed.totalDensity}</p>
-          <p className="text-xs text-slate-500 mt-0.5">Weighted PCE score</p>
-        </div>
-        <div className="bg-[#0d131f] border border-slate-800 rounded-xl p-4">
-          <p className="font-mono text-[11px] text-slate-400 uppercase">Estimated Idling CO₂</p>
-          <p className="text-2xl font-bold text-purple-400 mt-1">
+      {/* Top 3D Tilt KPI Strip */}
+      <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6 perspective-1000">
+        <TiltCard3D maxTilt={7} className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+              Total Vehicles
+            </span>
+            <Car className="w-4 h-4 text-blue-500" />
+          </div>
+          <p className="depth-z-sm font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+            {computed.totalVehicles}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Across 4 approaches</p>
+        </TiltCard3D>
+
+        <TiltCard3D maxTilt={7} className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+              Density Score
+            </span>
+            <Activity className="w-4 h-4 text-emerald-500" />
+          </div>
+          <p className="depth-z-sm font-display text-2xl sm:text-3xl font-bold text-emerald-600 dark:text-emerald-400">
+            {computed.totalDensity}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Weighted PCE units</p>
+        </TiltCard3D>
+
+        <TiltCard3D maxTilt={7} className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+              Idling CO₂
+            </span>
+            <Leaf className="w-4 h-4 text-orange-500" />
+          </div>
+          <p className="depth-z-sm font-display text-2xl sm:text-3xl font-bold text-orange-600 dark:text-orange-400">
             {(computed.totalEmissionsGrams / 1000).toFixed(2)} kg
           </p>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {computed.totalEmissionsGrams.toLocaleString()} g across queued wait
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {computed.totalEmissionsGrams.toLocaleString()} g queued wait
           </p>
-        </div>
-        <div className="bg-[#0d131f] border border-slate-800 rounded-xl p-4">
-          <p className="font-mono text-[11px] text-slate-400 uppercase">Active Signal Phase</p>
-          <p className="text-2xl font-bold text-amber-300 mt-1">
+        </TiltCard3D>
+
+        <TiltCard3D maxTilt={7} className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+              Active Phase
+            </span>
+            <Clock className="w-4 h-4 text-indigo-500" />
+          </div>
+          <p className="depth-z-sm font-display text-2xl sm:text-3xl font-bold text-blue-600 dark:text-blue-400">
             {currentPhase} · {currentTimer}s
           </p>
-          <p className="text-xs text-slate-500 mt-0.5">
-            State: {currentSignalState} ({currentFault === 'NORMAL' ? 'Adaptive' : 'Fallback'})
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {currentSignalState} ({currentFault === 'NORMAL' ? 'Adaptive' : 'Fallback'})
           </p>
-        </div>
+        </TiltCard3D>
       </div>
 
-      {/* Emergency Priority Alert Banner */}
+      {/* Emergency Banner */}
       <EmergencyBanner alert={computed.emergencyAlert} />
 
-      <div className="grid lg:grid-cols-12 gap-6 items-start">
+      <div className="relative z-10 grid lg:grid-cols-12 gap-6 items-start">
+        {/* Left: 3D Twin Viewport + Controls + Alert Feed */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="bg-[#0d131f] border border-slate-800 rounded-2xl p-5">
+          <div className="glass-panel-strong rounded-3xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span
-                  className={`font-mono text-xs px-3 py-1 rounded-full border ${
+                  className={`font-mono text-[11px] font-semibold px-3 py-1 rounded-full border ${
                     computed.emergencyAlert
-                      ? 'bg-red-500/15 text-red-300 border-red-500/40 animate-pulse'
+                      ? 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/40 animate-pulse'
                       : currentFault === 'NORMAL'
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/40'
-                        : 'bg-amber-500/15 text-amber-400 border-amber-500/40'
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/35'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
                   }`}
                 >
                   {computed.emergencyAlert
@@ -479,122 +558,109 @@ export default function LiveDemoSection() {
                       ? 'ADAPTIVE MODE'
                       : `FALLBACK (${currentFault})`}
                 </span>
-                <span className="font-mono text-xs text-slate-300">
+                <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
                   {currentPhase} {currentSignalState} · {currentTimer}s
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
+                {/* 3D / 2D Toggle */}
+                <div className="glass-pill p-0.5 rounded-xl flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('3d')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-mono text-[11px] font-medium cursor-pointer transition-colors ${
+                      viewMode === '3d'
+                        ? 'bg-blue-500 text-white'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Box className="w-3 h-3" />
+                    3D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('2d')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-mono text-[11px] font-medium cursor-pointer transition-colors ${
+                      viewMode === '2d'
+                        ? 'bg-blue-500 text-white'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3 h-3" />
+                    2D
+                  </button>
+                </div>
+
                 <button
+                  type="button"
                   onClick={togglePause}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs px-3.5 py-1.5 rounded-lg"
+                  className="btn-uupm-primary px-3.5 py-1.5 text-xs"
                 >
+                  {currentPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                   {currentPaused ? 'Resume' : 'Pause'}
                 </button>
                 <button
+                  type="button"
                   onClick={resetDemo}
-                  className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3.5 py-1.5 rounded-lg border border-slate-700"
+                  aria-label="Reset simulation"
+                  className="btn-uupm-secondary px-2.5 py-1.5 text-xs"
                 >
-                  Reset
+                  <RotateCcw className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
-            <div className="relative h-[430px] rounded-xl bg-[#111622] border border-slate-800 overflow-hidden bg-grid-pattern">
-              <div className="absolute top-3 left-3 z-20 bg-slate-950/80 border border-slate-800 px-3 py-1 rounded-md font-mono text-[11px] text-slate-300 flex items-center gap-2">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    currentFault === 'NORMAL' ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'
-                  }`}
-                ></span>
-                CAM-01 LIVE · YOLOv8 + OpenCV
-              </div>
+            {viewMode === '3d' ? (
+              <Intersection3D
+                lanes={currentLanes}
+                statsByDir={computed.perLane}
+                activePhase={currentPhase}
+                signalState={currentSignalState}
+                cameraFault={currentFault}
+                paused={currentPaused}
+                darkMode={darkMode}
+              />
+            ) : (
+              <Radar2DView
+                lanes={currentLanes}
+                statsByDir={computed.perLane}
+                activePhase={currentPhase}
+                signalState={currentSignalState}
+                cameraFault={currentFault}
+              />
+            )}
 
-              {currentFault !== 'NORMAL' && (
-                <div className="absolute inset-0 z-10 bg-slate-200/20 backdrop-blur-sm flex items-center justify-center">
-                  <div className="bg-slate-950/90 border border-amber-500/50 px-4 py-2 rounded-lg font-mono text-xs text-amber-300">
-                    ⚠ CAMERA HEALTH ALERT: {currentFault} DETECTED — USING 30s FALLBACK PLAN
-                  </div>
-                </div>
-              )}
-
-              <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-28 bg-[#1a202c] border-x border-dashed border-slate-600/50"></div>
-              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-28 bg-[#1a202c] border-y border-dashed border-slate-600/50"></div>
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 bg-[#1e2533]"></div>
-
-              <SignalBeacon
-                position="top-28 left-[33%]"
-                active={currentPhase === 'North'}
-                signalState={currentPhase === 'North' ? currentSignalState : 'RED'}
-              />
-              <SignalBeacon
-                position="top-[35%] right-24"
-                active={currentPhase === 'East'}
-                signalState={currentPhase === 'East' ? currentSignalState : 'RED'}
-              />
-              <SignalBeacon
-                position="bottom-28 right-[33%]"
-                active={currentPhase === 'South'}
-                signalState={currentPhase === 'South' ? currentSignalState : 'RED'}
-              />
-              <SignalBeacon
-                position="bottom-[35%] left-24"
-                active={currentPhase === 'West'}
-                signalState={currentPhase === 'West' ? currentSignalState : 'RED'}
-              />
-
-              <LaneOverlay
-                position="top-6 left-1/2 -translate-x-1/2"
-                label="N"
-                lane={currentLanes.North}
-                stats={computed.perLane.North}
-              />
-              <LaneOverlay
-                position="right-4 top-1/2 -translate-y-1/2"
-                label="E"
-                lane={currentLanes.East}
-                stats={computed.perLane.East}
-              />
-              <LaneOverlay
-                position="bottom-6 left-1/2 -translate-x-1/2"
-                label="S"
-                lane={currentLanes.South}
-                stats={computed.perLane.South}
-              />
-              <LaneOverlay
-                position="left-4 top-1/2 -translate-y-1/2"
-                label="W"
-                lane={currentLanes.West}
-                stats={computed.perLane.West}
-              />
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="mt-4 pt-4 border-t border-slate-900/10 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-400">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                   Emission weight:{' '}
-                  <strong className="text-purple-400">{Math.round(emissionWeight * 100)}%</strong>
+                  <strong className="font-mono text-orange-600 dark:text-orange-400">
+                    {Math.round(emissionWeight * 100)}%
+                  </strong>
                 </span>
                 <input
                   type="range"
                   min="0"
                   max="0.8"
                   step="0.1"
+                  aria-label="Emission optimization weight"
                   value={emissionWeight}
                   onChange={(e) => handleEmissionWeightChange(parseFloat(e.target.value))}
-                  className="accent-purple-500 w-28"
+                  className="uupm-slider w-28"
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {['NORMAL', 'FOG', 'GLARE', 'FROZEN'].map((mode) => (
                   <button
                     key={mode}
+                    type="button"
                     onClick={() => handleFaultChange(mode)}
-                    className={`px-2.5 py-1 rounded border font-mono text-[11px] ${
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                       currentFault === mode
-                        ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-700 dark:text-amber-300'
+                        : 'glass-pill text-slate-600 dark:text-slate-400 hover:border-blue-500/35'
                     }`}
                   >
                     {mode}
@@ -605,44 +671,56 @@ export default function LiveDemoSection() {
           </div>
 
           {/* Emergency Alert Log */}
-          <div className="bg-[#0d131f] border border-slate-800 rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-white text-sm">Emergency Alerts Feed</h3>
-              <span className="font-mono text-[11px] text-slate-400">
-                Order: Fire Truck &gt; Ambulance &gt; Police
+          <div className="glass-panel rounded-3xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Siren className="w-4 h-4 text-red-500" />
+                <h3 className="font-display font-semibold text-slate-900 dark:text-white text-sm">
+                  Emergency Alerts Feed
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                Fire Truck &gt; Ambulance &gt; Police
               </span>
             </div>
             {recentAlerts.length === 0 ? (
-              <p className="text-xs text-slate-500">
-                No emergency preemptions logged yet. Trigger a Fire Truck, Ambulance, or Police
-                vehicle on any lane to test priority preemption.
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                No emergency preemptions logged yet. Dispatch a Fire Truck, Ambulance, or Police
+                unit on any lane to observe live 3D green-corridor preemption.
               </p>
             ) : (
-              <ul className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                {recentAlerts.map((item) => (
-                  <li
-                    key={item.id}
-                    className="bg-[#090d16] border border-slate-800 rounded-lg px-3 py-2 text-xs flex items-center justify-between gap-3"
-                  >
-                    <span className="text-slate-200">
-                      {EMERGENCY_MAP[item.vehicleType]?.icon || '🚨'} {item.message}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                      {item.timestamp}
-                    </span>
-                  </li>
-                ))}
+              <ul className="space-y-2 max-h-40 overflow-y-auto scrollbar-thin pr-1">
+                {recentAlerts.map((item) => {
+                  const EmIcon = EMERGENCY_MAP[item.vehicleType]?.icon || Siren;
+                  return (
+                    <li
+                      key={item.id}
+                      className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] border border-slate-900/10 dark:border-white/[0.08] px-3 py-2 text-xs flex items-center justify-between gap-3"
+                    >
+                      <span className="inline-flex items-center gap-2 text-slate-800 dark:text-slate-200 min-w-0">
+                        <EmIcon className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                        <span className="truncate">{item.message}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                        {item.timestamp}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
         </div>
 
-        <div className="lg:col-span-6 bg-[#0d131f] border border-slate-800 rounded-2xl p-6 space-y-4">
+        {/* Right: Lane Queue & Timing Controllers */}
+        <div className="lg:col-span-6 glass-panel-strong rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-white text-base">
-              Lane queues, density, emissions & green timing
+            <h3 className="font-display font-semibold text-slate-900 dark:text-white text-base">
+              Lane queues, density &amp; green allocation
             </h3>
-            <span className="font-mono text-[11px] text-slate-400">Cycle: 120s</span>
+            <span className="font-mono text-[11px] px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              Cycle: 120s
+            </span>
           </div>
 
           {DIRECTIONS.map((dir) => (
@@ -663,36 +741,116 @@ export default function LiveDemoSection() {
   );
 }
 
+function Radar2DView({ lanes, statsByDir, activePhase, signalState, cameraFault }) {
+  return (
+    <div className="relative h-[440px] rounded-2xl bg-[#0a1020] border border-white/10 overflow-hidden bg-subtle-grid">
+      <div className="absolute top-3 left-3 z-20 glass-pill px-3 py-1.5 rounded-lg font-mono text-[11px] text-slate-200 flex items-center gap-2">
+        <span
+          className={`w-2 h-2 rounded-full ${
+            cameraFault === 'NORMAL' ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'
+          }`}
+        />
+        CAM-01 · 2D TOP-DOWN
+      </div>
+
+      {cameraFault !== 'NORMAL' && (
+        <div className="absolute inset-0 z-10 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-panel-strong border-amber-500/50 px-4 py-2 rounded-xl font-mono text-xs text-amber-300 inline-flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" />
+            {cameraFault} DETECTED — 30s FALLBACK ACTIVE
+          </div>
+        </div>
+      )}
+
+      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-28 bg-[#151e31] border-x border-dashed border-slate-500/40" />
+      <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-28 bg-[#151e31] border-y border-dashed border-slate-500/40" />
+      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 bg-[#19233a] border border-blue-500/25" />
+
+      <SignalBeacon
+        position="top-28 left-[33%]"
+        active={activePhase === 'North'}
+        signalState={activePhase === 'North' ? signalState : 'RED'}
+      />
+      <SignalBeacon
+        position="top-[35%] right-24"
+        active={activePhase === 'East'}
+        signalState={activePhase === 'East' ? signalState : 'RED'}
+      />
+      <SignalBeacon
+        position="bottom-28 right-[33%]"
+        active={activePhase === 'South'}
+        signalState={activePhase === 'South' ? signalState : 'RED'}
+      />
+      <SignalBeacon
+        position="bottom-[35%] left-24"
+        active={activePhase === 'West'}
+        signalState={activePhase === 'West' ? signalState : 'RED'}
+      />
+
+      {[
+        { pos: 'top-6 left-1/2 -translate-x-1/2', dir: 'North' },
+        { pos: 'right-4 top-1/2 -translate-y-1/2', dir: 'East' },
+        { pos: 'bottom-6 left-1/2 -translate-x-1/2', dir: 'South' },
+        { pos: 'left-4 top-1/2 -translate-y-1/2', dir: 'West' },
+      ].map(({ pos, dir }) => {
+        const lane = lanes[dir];
+        const st = statsByDir[dir];
+        const emType = lane?.emergency ? lane.emergencyType || 'ambulance' : null;
+        const EmIcon = emType ? EMERGENCY_MAP[emType]?.icon : null;
+        return (
+          <div
+            key={dir}
+            className={`absolute ${pos} bg-slate-950/85 border border-white/15 rounded-xl px-3 py-1.5 text-[11px] font-mono text-slate-200 text-center`}
+          >
+            <div className="text-blue-400 font-semibold inline-flex items-center gap-1">
+              {dir[0]}: {st?.totalVehicles ?? 0} veh
+              {EmIcon && <EmIcon className="w-3 h-3 text-red-400" />}
+            </div>
+            <div className="text-slate-400">
+              D:{st?.density ?? 0} · {Math.round(st?.estimatedEmissionsGrams ?? 0)}g
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function EmergencyBanner({ alert }) {
   if (!alert) {
     return (
-      <div className="mb-6 bg-[#0d131f] border border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-slate-300 font-mono">
-          ● EMERGENCY MONITOR ACTIVE · Priority Order: Fire Truck (P3) &gt; Ambulance (P2) &gt; Police (P1)
+      <div className="relative z-10 mb-6 glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 font-mono">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          EMERGENCY MONITOR ACTIVE · Order: Fire Truck (P3) &gt; Ambulance (P2) &gt; Police (P1)
         </span>
-        <span className="text-emerald-400 font-mono">ALL CLEAR</span>
+        <span className="text-emerald-600 dark:text-emerald-400 font-mono font-semibold">
+          ALL CLEAR
+        </span>
       </div>
     );
   }
 
-  const icon = EMERGENCY_MAP[alert.vehicleType]?.icon || '🚨';
+  const EmIcon = EMERGENCY_MAP[alert.vehicleType]?.icon || Siren;
   return (
-    <div className="mb-6 bg-red-950/40 border border-red-500/60 rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+    <div className="relative z-10 mb-6 bg-red-500/10 dark:bg-red-950/45 border border-red-500/50 backdrop-blur-md rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_28px_rgba(239,68,68,0.18)]">
       <div className="flex items-center gap-3">
-        <span className="text-xl">{icon}</span>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/20 text-red-500 dark:text-red-300 animate-pulse">
+          <EmIcon className="w-5 h-5" />
+        </span>
         <div>
-          <p className="text-sm font-semibold text-red-200">{alert.message}</p>
+          <p className="text-sm font-semibold text-red-700 dark:text-red-200">{alert.message}</p>
           {alert.competingEmergencies?.length > 1 && (
-            <p className="text-xs text-red-300/80 font-mono mt-0.5">
-              Competing emergencies:{' '}
+            <p className="text-xs text-red-600/80 dark:text-red-300/80 font-mono mt-0.5">
+              Competing:{' '}
               {alert.competingEmergencies
-                .map((e) => `${e.label} (${e.direction}${e.preempted ? ' ★ PREEMPTED' : ''})`)
+                .map((e) => `${e.label} (${e.direction}${e.preempted ? ' · PREEMPTED' : ''})`)
                 .join(' · ')}
             </p>
           )}
         </div>
       </div>
-      <span className="font-mono text-xs px-2.5 py-1 rounded bg-red-500 text-white font-semibold">
+      <span className="font-mono text-xs px-3 py-1 rounded-lg bg-red-500 text-white font-semibold">
         PRIORITY {alert.priority}/3
       </span>
     </div>
@@ -706,21 +864,23 @@ function LaneCard({ dir, lane, stats, isGreen, isYellow, onUpdateCount, onTrigge
   const activeEmType = lane.emergency ? lane.emergencyType || 'ambulance' : null;
 
   return (
-    <div className="bg-[#090d16] border border-slate-800/90 rounded-xl p-4 space-y-3">
+    <div className="rounded-2xl bg-slate-900/[0.03] dark:bg-white/[0.03] border border-slate-900/10 dark:border-white/[0.08] p-4 space-y-3 hover:border-blue-500/30 transition-colors">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span
             className={`w-2.5 h-2.5 rounded-full ${
               isGreen
-                ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]'
                 : isYellow
-                  ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
+                  ? 'bg-amber-400 shadow-[0_0_10px_#fbbf24]'
                   : 'bg-red-500'
             }`}
-          ></span>
-          <span className="font-semibold text-white text-sm">{dir}</span>
+          />
+          <span className="font-display font-semibold text-slate-900 dark:text-white text-sm">
+            {dir}
+          </span>
           <span
-            className={`font-mono text-[10px] px-2 py-0.5 rounded border ${getDensityBadgeClass(
+            className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getDensityBadgeClass(
               stats.densityLevel
             )}`}
           >
@@ -729,96 +889,88 @@ function LaneCard({ dir, lane, stats, isGreen, isYellow, onUpdateCount, onTrigge
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-mono text-xs text-slate-400 mr-1">wait {lane.wait ?? 0}s</span>
+          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mr-1">
+            wait {lane.wait ?? 0}s
+          </span>
           {EMERGENCY_TYPES.map((em) => {
             const active = activeEmType === em.key;
+            const EmIcon = em.icon;
             return (
               <button
                 key={em.key}
+                type="button"
                 onClick={() => onTriggerEmergency(dir, em.key)}
                 title={`Toggle ${em.label} (Priority ${em.priority})`}
-                className={`text-[11px] px-2 py-1 rounded border transition-colors ${
+                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
                   active
-                    ? 'bg-red-500 text-white border-red-400 animate-pulse'
-                    : 'bg-red-950/30 text-red-200 border-red-900/60 hover:bg-red-900/50'
+                    ? 'bg-red-500 text-white border-red-400 animate-pulse shadow-sm'
+                    : 'bg-red-500/10 text-red-700 dark:text-red-200 border-red-500/25 hover:bg-red-500/20'
                 }`}
               >
-                {em.icon} {em.short}
+                <EmIcon className="w-3 h-3" />
+                {em.short}
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-2">
-        {[
-          { key: 'cars', icon: '🚗' },
-          { key: 'bikes', icon: '🏍️' },
-          { key: 'buses', icon: '🚌' },
-          { key: 'trucks', icon: '🚚' },
-        ].map((v) => (
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {VEHICLE_CONTROLS.map(({ key, label, icon: Icon }) => (
           <div
-            key={v.key}
-            className="flex items-center justify-between bg-[#0f1623] border border-slate-800 rounded-lg px-2 py-1 text-xs"
+            key={key}
+            className="flex items-center justify-between bg-white/70 dark:bg-[#0b1020]/70 border border-slate-900/10 dark:border-white/[0.08] rounded-xl px-2 py-1.5 text-xs"
           >
             <button
-              onClick={() => onUpdateCount(dir, v.key, -1)}
-              className="text-slate-400 hover:text-white px-1"
+              type="button"
+              aria-label={`Remove ${label} from ${dir}`}
+              onClick={() => onUpdateCount(dir, key, -1)}
+              className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white p-0.5 rounded cursor-pointer"
             >
-              −
+              <Minus className="w-3 h-3" />
             </button>
-            <span className="font-mono text-slate-200">
-              {v.icon} {lane[v.key] ?? 0}
+            <span className="inline-flex items-center gap-1 font-mono text-slate-800 dark:text-slate-100 font-medium">
+              <Icon className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
+              {lane[key] ?? 0}
             </span>
             <button
-              onClick={() => onUpdateCount(dir, v.key, 1)}
-              className="text-emerald-400 hover:text-emerald-300 px-1"
+              type="button"
+              aria-label={`Add ${label} to ${dir}`}
+              onClick={() => onUpdateCount(dir, key, 1)}
+              className="text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300 p-0.5 rounded cursor-pointer"
             >
-              +
+              <Plus className="w-3 h-3" />
             </button>
           </div>
         ))}
       </div>
 
-      <div className="space-y-1.5 pt-1 font-mono text-xs">
+      <div className="space-y-1.5 pt-1 font-mono text-[11px]">
         <div className="flex items-center gap-3">
-          <span className="w-12 text-slate-500">green</span>
-          <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+          <span className="w-12 text-slate-500 dark:text-slate-400">green</span>
+          <div className="flex-1 h-2 bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
             <div
-              className="h-full bg-emerald-400 transition-all duration-300"
-              style={{ width: `${(greenVal / 60) * 100}%` }}
-            ></div>
+              className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-300"
+              style={{ width: `${Math.min(100, (greenVal / 60) * 100)}%` }}
+            />
           </div>
-          <span className="w-16 text-right text-slate-300">{greenVal}s</span>
+          <span className="w-14 text-right text-slate-700 dark:text-slate-200 font-semibold">
+            {greenVal}s
+          </span>
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="w-12 text-slate-500">CO₂</span>
-          <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+          <span className="w-12 text-slate-500 dark:text-slate-400">CO₂</span>
+          <div className="flex-1 h-2 bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
             <div
-              className="h-full bg-purple-400 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-orange-400 transition-all duration-300"
               style={{ width: `${Math.min(100, (emissionsG / 20000) * 100)}%` }}
-            ></div>
+            />
           </div>
-          <span className="w-16 text-right text-slate-300">{Math.round(emissionsG)}g</span>
+          <span className="w-14 text-right text-slate-700 dark:text-slate-200 font-semibold">
+            {Math.round(emissionsG)}g
+          </span>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function LaneOverlay({ position, label, lane, stats }) {
-  const emType = lane?.emergency ? lane.emergencyType || 'ambulance' : null;
-  const emIcon = emType ? EMERGENCY_MAP[emType]?.icon : null;
-  return (
-    <div
-      className={`absolute ${position} bg-slate-950/85 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-200 text-center`}
-    >
-      <div className="text-emerald-400 font-semibold">
-        {label}: {stats?.totalVehicles ?? 0} veh {emIcon || ''}
-      </div>
-      <div className="text-slate-400">
-        D:{stats?.density ?? 0} · {Math.round(stats?.estimatedEmissionsGrams ?? 0)}g
       </div>
     </div>
   );
@@ -829,9 +981,9 @@ function SignalBeacon({ position, active, signalState }) {
   const isGreen = active && signalState !== 'YELLOW';
   return (
     <div
-      className={`absolute ${position} bg-slate-900 border border-slate-700 px-2 py-1 rounded-full flex gap-1.5`}
+      className={`absolute ${position} bg-slate-950/90 border border-white/15 px-2 py-1 rounded-full flex gap-1.5`}
     >
-      <span className={`w-2.5 h-2.5 rounded-full ${!active ? 'bg-red-500' : 'bg-slate-700'}`} />
+      <span className={`w-2.5 h-2.5 rounded-full ${!active ? 'bg-red-500 shadow-[0_0_8px_#ef4444]' : 'bg-slate-700'}`} />
       <span
         className={`w-2.5 h-2.5 rounded-full ${
           isYellow ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]' : 'bg-slate-700'
