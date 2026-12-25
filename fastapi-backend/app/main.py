@@ -6,10 +6,12 @@ import os
 from typing import Set
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from app.models import TrafficIngestRequest, TrafficOverrideRequest
+from app.services.camera_stream import CameraFrameStore
 from app.services.firebase_service import FirebaseService
 from app.services.signal_engine import SignalEngine
 
@@ -43,11 +45,20 @@ class ConnectionManager:
 engine = SignalEngine()
 firebase_service = FirebaseService()
 ws_manager = ConnectionManager()
+camera_store = CameraFrameStore()
+
+
+def _attach_runtime_flags(state: dict) -> dict:
+    cam_status = camera_store.get_status()
+    state["firebaseConnected"] = firebase_service.enabled
+    state["cameraStreamActive"] = cam_status["active"]
+    state["cameraStreamFps"] = cam_status["fps"]
+    return state
 
 
 async def _publish_state(state: dict, new_alert: dict | None = None, record_history: bool = False) -> None:
     """Sync live state to Firebase Realtime Database and all connected WebSocket clients."""
-    state["firebaseConnected"] = firebase_service.enabled
+    _attach_runtime_flags(state)
     firebase_service.sync_live_state(state)
     if new_alert:
         firebase_service.push_emergency_alert(new_alert)
@@ -110,16 +121,19 @@ app.add_middleware(
 
 @app.get("/health")
 async def health_check() -> dict:
+    cam_status = camera_store.get_status()
     return {
         "status": "ok",
         "firebaseConnected": firebase_service.enabled,
+        "cameraStreamActive": cam_status["active"],
+        "cameraStreamFps": cam_status["fps"],
         "activeConnections": len(ws_manager.active_connections),
     }
 
 
 @app.get("/api/traffic/live")
 async def get_live_state() -> dict:
-    return engine.get_state(firebase_connected=firebase_service.enabled)
+    return _attach_runtime_flags(engine.get_state(firebase_connected=firebase_service.enabled))
 
 
 @app.post("/api/traffic/ingest")
@@ -157,11 +171,58 @@ async def get_history() -> dict:
     return {"history": engine.history}
 
 
+@app.post("/api/camera/frame")
+async def upload_camera_frame(request: Request) -> dict:
+    """Receive an annotated JPEG frame from the YOLOv8 vision engine."""
+    body = await request.body()
+    try:
+        status = camera_store.update(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, **status}
+
+
+@app.get("/api/camera/status")
+async def get_camera_status() -> dict:
+    return camera_store.get_status()
+
+
+@app.get("/api/camera/stream")
+async def stream_camera_frames(request: Request) -> StreamingResponse:
+    """Stream the latest annotated YOLOv8 frames to the dashboard via MJPEG."""
+
+    async def frame_generator():
+        last_seq = -1
+        while True:
+            if await request.is_disconnected():
+                break
+            frame, seq = camera_store.get_latest()
+            if frame is not None and seq != last_seq and camera_store.is_active():
+                last_seq = seq
+                header = (
+                    b"--frame\r\n"
+                    b"Content-Type: image/jpeg\r\n"
+                    + f"Content-Length: {len(frame)}\r\n\r\n".encode("ascii")
+                )
+                yield header + frame + b"\r\n"
+            await asyncio.sleep(0.05)
+
+    return StreamingResponse(
+        frame_generator(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 @app.websocket("/ws/traffic")
 async def traffic_websocket(websocket: WebSocket) -> None:
     await ws_manager.connect(websocket)
     try:
-        await websocket.send_json(engine.get_state(firebase_connected=firebase_service.enabled))
+        await websocket.send_json(_attach_runtime_flags(engine.get_state(firebase_connected=firebase_service.enabled)))
         while True:
             # Keep socket alive; allow optional client ping/tick commands
             message = await websocket.receive_text()

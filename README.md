@@ -94,12 +94,18 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-- **Option A — Run with a live camera or traffic video file:**
+- **Option A — Run with a live camera (laptop webcam, phone Continuity Camera, USB) or traffic video file:**
   ```bash
+  # Check which camera indices are available (0, 1, ...)
+  python3 detector.py --list-cameras
+
+  # Stream live webcam/phone camera with YOLOv8 detection to both OpenCV & React dashboard:
   python3 detector.py --source 0 --model yolov8n.pt --show
-  # Or pass a video/RTSP path:
+
+  # Or pass a video file / RTSP / HTTP stream:
   python3 detector.py --source path/to/intersection.mp4 --model yolov8n.pt --show
   ```
+  > Annotated frames are automatically streamed to `POST /api/camera/frame` and rendered live in the dashboard's **Cam** view via `GET /api/camera/stream` (MJPEG). Pass `--no-stream` to disable video streaming, or `--stream-fps 10` to adjust frame rate.
   > Note: Standard COCO `yolov8n.pt` detects `car`, `motorcycle`, `bus`, and `truck`. To detect `fire_truck`, `ambulance`, and `police` directly from video, pass your fine-tuned YOLOv8 weights via `--model path/to/emergency_yolov8.pt`.
 
 - **Option B — Run in multi-lane simulation mode (no camera required):**
@@ -135,6 +141,9 @@ Open `http://localhost:5173`, scroll to **04 · Live Dashboard & Simulation**, a
 | `POST` | `/api/traffic/tick` | Advance phase countdown by 1 second |
 | `GET` | `/api/traffic/alerts` | Fetch recent emergency alerts |
 | `GET` | `/api/traffic/history` | Fetch recent telemetry history snapshots |
+| `POST` | `/api/camera/frame` | Upload annotated JPEG frame from YOLOv8 vision engine |
+| `GET` | `/api/camera/status` | Check live camera stream liveness, FPS, and frame age |
+| `GET` | `/api/camera/stream` | Live MJPEG stream of annotated camera frames |
 | `WS` | `/ws/traffic` | Real-time WebSocket state stream |
 
 ---

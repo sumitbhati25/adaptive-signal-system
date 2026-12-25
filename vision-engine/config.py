@@ -5,6 +5,9 @@ import os
 BACKEND_INGEST_URL = os.getenv(
     "ASS_BACKEND_URL", "http://localhost:8000/api/traffic/ingest"
 )
+BACKEND_CAMERA_FRAME_URL = os.getenv(
+    "ASS_CAMERA_FRAME_URL", "http://localhost:8000/api/camera/frame"
+)
 VIDEO_SOURCE = os.getenv("ASS_VIDEO_SOURCE", "0")
 YOLO_MODEL_PATH = os.getenv("ASS_YOLO_MODEL", "yolov8n.pt")
 

@@ -77,6 +77,8 @@ class IntersectionStateResponse(BaseModel):
     emissionWeight: float
     totalEstimatedEmissionsGrams: float
     firebaseConnected: bool
+    cameraStreamActive: bool = False
+    cameraStreamFps: float = 0.0
     wsSupported: bool = True
     updatedAt: str
     emergencyAlert: Optional[Dict[str, Any]] = None

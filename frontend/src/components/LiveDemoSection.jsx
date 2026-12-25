@@ -131,8 +131,16 @@ export default function LiveDemoSection({ selectedJunctionId, onSelectJunction }
     setLocalAlerts([]);
   }, [activeJunction.id]);
 
-  const { backendData, connected, transport, firebaseConnected, sendOverride } =
-    useTrafficStream(useBackend);
+  const {
+    backendData,
+    connected,
+    transport,
+    firebaseConnected,
+    cameraStreamActive,
+    cameraStreamFps,
+    cameraStreamUrl,
+    sendOverride,
+  } = useTrafficStream(useBackend);
 
   const backendLanes = backendData?.lanes ?? backendData;
   const hasLiveLanes = Boolean(
@@ -651,6 +659,23 @@ export default function LiveDemoSection({ selectedJunctionId, onSelectJunction }
                     <LayoutGrid className="w-3 h-3" />
                     2D
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('camera')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold cursor-pointer ${
+                      viewMode === 'camera' ? 'bg-emerald-400 text-slate-950' : 'text-slate-500 dark:text-slate-300'
+                    }`}
+                  >
+                    <Camera className="w-3 h-3" />
+                    Cam
+                    {cameraStreamActive && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                          viewMode === 'camera' ? 'bg-slate-950' : 'bg-emerald-400'
+                        }`}
+                      />
+                    )}
+                  </button>
                 </div>
 
                 <button
@@ -685,6 +710,19 @@ export default function LiveDemoSection({ selectedJunctionId, onSelectJunction }
                 junctionName={activeJunction.name}
                 roadLabels={activeJunction.roadLabels}
               />
+            ) : viewMode === 'camera' ? (
+              <LiveCameraView
+                streamUrl={cameraStreamUrl}
+                useBackend={useBackend}
+                connected={connected}
+                streamActive={cameraStreamActive}
+                streamFps={cameraStreamFps}
+                activePhase={currentPhase}
+                signalState={currentSignalState}
+                remainingSeconds={currentTimer}
+                cameraFault={currentFault}
+                onConnectBackend={() => setUseBackend(true)}
+              />
             ) : (
               <Radar2DView
                 lanes={currentLanes}
@@ -699,8 +737,10 @@ export default function LiveDemoSection({ selectedJunctionId, onSelectJunction }
             <div className="space-y-3">
               <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                  {activeJunction.cameraFps} FPS · {activeJunction.latencyMs}ms · {routedCount} routed
+                  <Camera className={`w-3.5 h-3.5 ${cameraStreamActive ? 'text-emerald-400 animate-pulse' : 'text-emerald-400'}`} />
+                  {cameraStreamActive
+                    ? `LIVE ${cameraStreamFps.toFixed(1)} FPS · YOLOv8`
+                    : `${activeJunction.cameraFps} FPS · ${activeJunction.latencyMs}ms · ${routedCount} routed`}
                 </span>
                 <span>Phase remaining: {currentTimer}s / {phaseBudget}s</span>
               </div>
@@ -1242,6 +1282,143 @@ function LaneCard({ dir, lane, stats, isGreen, isYellow, onUpdateCount, onTrigge
           </span>
         </div>
       </div>
+    </div>
+  );
+}
+
+function LiveCameraView({
+  streamUrl,
+  useBackend,
+  connected,
+  streamActive,
+  streamFps,
+  activePhase,
+  signalState,
+  remainingSeconds,
+  cameraFault,
+  onConnectBackend,
+}) {
+  const [streamVersion, setStreamVersion] = useState(0);
+  const [streamError, setStreamError] = useState(false);
+
+  useEffect(() => {
+    if (streamActive) {
+      setStreamError(false);
+    }
+  }, [streamActive]);
+
+  const showLiveFeed = useBackend && connected && streamActive && !streamError;
+
+  return (
+    <div className="relative h-[490px] sm:h-[520px] rounded-2xl bg-[#0b101b] border border-white/10 overflow-hidden flex items-center justify-center">
+      <div className="absolute top-3 left-3 z-20 rounded-xl bg-slate-950/85 border border-white/15 px-3 py-1.5 font-mono text-[11px] text-slate-200 flex items-center gap-2">
+        <span
+          className={`w-2 h-2 rounded-full ${
+            showLiveFeed
+              ? 'bg-emerald-400 animate-pulse'
+              : useBackend && connected
+                ? 'bg-amber-400'
+                : 'bg-slate-500'
+          }`}
+        />
+        {showLiveFeed
+          ? `LIVE CAMERA · ${streamFps.toFixed(1)} FPS`
+          : useBackend && connected
+            ? 'WAITING FOR VIDEO FEED'
+            : 'LIVE API DISCONNECTED'}
+      </div>
+
+      {useBackend && connected && (
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-slate-950/85 border border-white/15 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+            {activePhase} {signalState} · {remainingSeconds}s
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setStreamError(false);
+              setStreamVersion((v) => v + 1);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reconnect
+          </button>
+        </div>
+      )}
+
+      {showLiveFeed ? (
+        <img
+          key={streamVersion}
+          src={`${streamUrl}?v=${streamVersion}`}
+          alt="Live YOLOv8 annotated traffic camera feed"
+          className="w-full h-full object-contain bg-black"
+          onError={() => setStreamError(true)}
+        />
+      ) : (
+        <div className="max-w-lg w-full mx-4 rounded-2xl bg-slate-950/90 border border-white/10 p-5 sm:p-6 space-y-4 text-left">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 shrink-0">
+              <Camera className="w-5 h-5" />
+            </span>
+            <div>
+              <h4 className="font-display font-bold text-white text-sm sm:text-base">
+                {!useBackend
+                  ? 'Connect Live API to view your camera'
+                  : !connected
+                    ? 'FastAPI backend not reachable'
+                    : 'Waiting for YOLOv8 camera stream'}
+              </h4>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Streams annotated 4-way intersection detections (North / East / South / West) directly from your webcam or phone camera.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 font-mono text-[11px]">
+            <div className="rounded-xl bg-slate-900/90 border border-white/10 p-3 space-y-1">
+              <p className="text-slate-400">1. Start FastAPI backend</p>
+              <code className="block text-emerald-300 break-all">
+                cd fastapi-backend &amp;&amp; .venv/bin/uvicorn app.main:app --reload --port 8000
+              </code>
+            </div>
+            <div className="rounded-xl bg-slate-900/90 border border-white/10 p-3 space-y-1">
+              <p className="text-slate-400">2. Start YOLOv8 webcam stream (use --list-cameras to find phone/USB index)</p>
+              <code className="block text-emerald-300 break-all">
+                cd vision-engine &amp;&amp; .venv/bin/python detector.py --source 0 --show
+              </code>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            {!useBackend ? (
+              <button
+                type="button"
+                onClick={onConnectBackend}
+                className="btn-mint px-4 py-2 rounded-xl text-xs font-bold"
+              >
+                <Wifi className="w-3.5 h-3.5" />
+                Connect Live API
+              </button>
+            ) : (
+              <span className="font-mono text-[11px] text-amber-300 inline-flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 animate-pulse" />
+                {connected ? 'Listening on /api/camera/stream' : 'Retrying http://localhost:8000'}
+              </span>
+            )}
+            <span className="font-mono text-[10px] text-slate-500">
+              Supports webcam, Continuity Camera, USB, RTSP, MP4
+            </span>
+          </div>
+        </div>
+      )}
+
+      {showLiveFeed && cameraFault !== 'NORMAL' && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-slate-950/90 border border-amber-400/50 px-4 py-2 font-mono text-xs text-amber-300 inline-flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4" />
+          {cameraFault} — 30s FAILSAFE ACTIVE
+        </div>
+      )}
     </div>
   );
 }

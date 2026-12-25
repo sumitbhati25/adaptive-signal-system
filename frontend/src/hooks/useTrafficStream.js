@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 
 const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const API_BASE = `${BASE_URL}/api/traffic`;
+const CAMERA_STREAM_URL = `${BASE_URL}/api/camera/stream`;
 const WS_URL = `${BASE_URL.replace(/^http/i, 'ws')}/ws/traffic`;
 const FIREBASE_DB_URL = (import.meta.env.VITE_FIREBASE_DATABASE_URL || '').replace(/\/+$/, '');
 
@@ -138,6 +139,9 @@ export function useTrafficStream(isLiveBackend) {
     connected,
     transport,
     firebaseConnected: Boolean(backendData?.firebaseConnected),
+    cameraStreamActive: Boolean(connected && backendData?.cameraStreamActive),
+    cameraStreamFps: Number(backendData?.cameraStreamFps || 0),
+    cameraStreamUrl: CAMERA_STREAM_URL,
     sendOverride,
   };
 }
