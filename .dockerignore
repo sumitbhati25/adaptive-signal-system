@@ -1,0 +1,9 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/.git
+frontend/dist
+fastapi-backend/.env
+frontend/.env
+fastapi-backend/firebase-service-account.json
+vision-engine/weights

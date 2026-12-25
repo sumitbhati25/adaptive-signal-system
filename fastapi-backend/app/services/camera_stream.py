@@ -15,14 +15,18 @@ class CameraFrameStore:
         self._updated_at: float = 0.0
         self._fps: float = 0.0
 
-    def update(self, jpeg_bytes: bytes) -> Dict[str, Any]:
-        """Store a new JPEG frame and update rolling FPS metrics."""
+    def validate_jpeg(self, jpeg_bytes: bytes) -> None:
+        """Validate JPEG frame size and header/trailer markers."""
         if not jpeg_bytes:
             raise ValueError("Empty frame payload")
         if len(jpeg_bytes) > self.max_frame_bytes:
             raise ValueError(f"Frame exceeds maximum size of {self.max_frame_bytes} bytes")
         if not (jpeg_bytes.startswith(b"\xff\xd8") and jpeg_bytes.endswith(b"\xff\xd9")):
             raise ValueError("Payload is not a valid JPEG image")
+
+    def update(self, jpeg_bytes: bytes) -> Dict[str, Any]:
+        """Store a new JPEG frame and update rolling FPS metrics."""
+        self.validate_jpeg(jpeg_bytes)
 
         now = time.monotonic()
         if self._updated_at > 0:

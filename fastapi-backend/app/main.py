@@ -3,17 +3,20 @@
 import asyncio
 from contextlib import asynccontextmanager
 import os
+from pathlib import Path
 from typing import Set
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.models import TrafficIngestRequest, TrafficOverrideRequest
 from app.services.camera_stream import CameraFrameStore
 from app.services.firebase_service import FirebaseService
 from app.services.signal_engine import SignalEngine
+from app.services.vision_service import VisionInferenceService
 
 load_dotenv()
 
@@ -46,6 +49,7 @@ engine = SignalEngine()
 firebase_service = FirebaseService()
 ws_manager = ConnectionManager()
 camera_store = CameraFrameStore()
+vision_service = VisionInferenceService()
 
 
 def _attach_runtime_flags(state: dict) -> dict:
@@ -53,6 +57,7 @@ def _attach_runtime_flags(state: dict) -> dict:
     state["firebaseConnected"] = firebase_service.enabled
     state["cameraStreamActive"] = cam_status["active"]
     state["cameraStreamFps"] = cam_status["fps"]
+    state["yoloAvailable"] = vision_service.available
     return state
 
 
@@ -104,16 +109,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-cors_origins = [
-    origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
-    if origin.strip()
-]
+raw_cors_origins = os.getenv(
+    "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+)
+cors_origins = [origin.strip() for origin in raw_cors_origins.split(",") if origin.strip()]
+allow_all_origins = not cors_origins or "*" in cors_origins
+cors_origin_regex = os.getenv("CORS_ORIGIN_REGEX", "").strip() or None
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins or ["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if allow_all_origins else cors_origins,
+    allow_origin_regex=None if allow_all_origins else cors_origin_regex,
+    allow_credentials=not allow_all_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -127,6 +134,7 @@ async def health_check() -> dict:
         "firebaseConnected": firebase_service.enabled,
         "cameraStreamActive": cam_status["active"],
         "cameraStreamFps": cam_status["fps"],
+        "yoloAvailable": vision_service.available,
         "activeConnections": len(ws_manager.active_connections),
     }
 
@@ -182,9 +190,89 @@ async def upload_camera_frame(request: Request) -> dict:
     return {"success": True, **status}
 
 
+@app.post("/api/camera/detect")
+async def detect_camera_frame(
+    request: Request,
+    updateSignal: bool = True,
+    updateStream: bool = True,
+    annotate: bool = False,
+) -> dict:
+    """Analyze a JPEG frame uploaded from any browser camera and optionally run YOLOv8."""
+    body = await request.body()
+    try:
+        camera_store.validate_jpeg(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not vision_service.available:
+        status = camera_store.update(body) if updateStream else camera_store.get_status()
+        return {
+            "success": True,
+            "detected": False,
+            "yoloAvailable": False,
+            "reason": vision_service.status_reason,
+            "detections": [],
+            "cameraStream": status,
+        }
+
+    current_state = engine.get_state()
+    try:
+        result = await asyncio.to_thread(
+            vision_service.detect_jpeg,
+            body,
+            current_state.get("activePhase", "North"),
+            current_state.get("signalState", "GREEN"),
+            annotate,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        status = camera_store.update(body) if updateStream else camera_store.get_status()
+        return {
+            "success": True,
+            "detected": False,
+            "yoloAvailable": False,
+            "reason": str(exc),
+            "detections": [],
+            "cameraStream": status,
+        }
+
+    frame_to_store = result["annotatedJpeg"] if annotate and result.get("annotatedJpeg") else body
+    status = camera_store.update(frame_to_store) if updateStream else camera_store.get_status()
+
+    updated_state = None
+    if updateSignal:
+        ingest_payload = {
+            "activePhase": current_state.get("activePhase", "North"),
+            "signalState": current_state.get("signalState", "GREEN"),
+            "remainingSeconds": current_state.get("remainingSeconds", 30),
+            "cameraHealth": result["cameraHealth"],
+            "lanes": result["lanes"],
+        }
+        updated_state, new_alert = engine.ingest(ingest_payload)
+        await _publish_state(updated_state, new_alert=new_alert, record_history=True)
+
+    return {
+        "success": True,
+        "detected": True,
+        "yoloAvailable": True,
+        "frameWidth": result["frameWidth"],
+        "frameHeight": result["frameHeight"],
+        "cameraHealth": result["cameraHealth"],
+        "lanes": result["lanes"],
+        "detections": result["detections"],
+        "cameraStream": status,
+        "state": updated_state,
+    }
+
+
 @app.get("/api/camera/status")
 async def get_camera_status() -> dict:
-    return camera_store.get_status()
+    return {
+        **camera_store.get_status(),
+        "yoloAvailable": vision_service.available,
+        "yoloReason": vision_service.status_reason,
+    }
 
 
 @app.get("/api/camera/stream")
@@ -233,3 +321,34 @@ async def traffic_websocket(websocket: WebSocket) -> None:
         ws_manager.disconnect(websocket)
     except asyncio.CancelledError:
         ws_manager.disconnect(websocket)
+
+
+def _resolve_frontend_dist() -> Path | None:
+    """Locate a built React frontend bundle so FastAPI can serve UI + API from one origin."""
+    candidates = []
+    env_dir = os.getenv("FRONTEND_DIST_DIR", "").strip()
+    if env_dir:
+        candidates.append(Path(env_dir))
+    app_root = Path(__file__).resolve().parents[2]
+    candidates.extend([app_root / "frontend" / "dist", Path.cwd() / "frontend" / "dist"])
+    for candidate in candidates:
+        if (candidate / "index.html").is_file():
+            return candidate.resolve()
+    return None
+
+
+FRONTEND_DIST = _resolve_frontend_dist()
+if FRONTEND_DIST is not None:
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        if full_path.startswith(("api/", "ws/", "docs", "redoc", "openapi.json")):
+            raise HTTPException(status_code=404, detail="Not found")
+        if full_path:
+            target = (FRONTEND_DIST / full_path).resolve()
+            if target.is_file() and str(target).startswith(str(FRONTEND_DIST)):
+                return FileResponse(str(target))
+        return FileResponse(str(FRONTEND_DIST / "index.html"))

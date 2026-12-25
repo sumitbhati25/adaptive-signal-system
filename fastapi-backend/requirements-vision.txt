@@ -1,0 +1,5 @@
+# Optional server-side YOLOv8 dependencies for POST /api/camera/detect
+# Uses headless OpenCV so it works cleanly in Docker / cloud Linux containers.
+ultralytics>=8.2.0
+opencv-python-headless>=4.9.0
+numpy>=1.26.0

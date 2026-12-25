@@ -126,7 +126,22 @@ cp .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:5173`, scroll to **04 · Live Dashboard & Simulation**, and click **Connect FastAPI + Firebase** to stream live updates over WebSocket / Firebase.
+`VITE_API_URL` is optional—when left blank, the frontend automatically uses the current origin (`window.location.origin`), and Vite proxies `/api`, `/health`, and `/ws` to `http://127.0.0.1:8000` (override with `VITE_DEV_PROXY_TARGET`).
+
+In the **Cam** view you can choose:
+- **Device Cam**: Streams directly from the visitor's own phone/laptop browser via `getUserMedia()` to `POST /api/camera/detect` (no Python setup needed on each device). To enable server-side YOLOv8 detection on uploaded frames, install `fastapi-backend/requirements-vision.txt` in `fastapi-backend/.venv`.
+- **Server Feed**: Displays the MJPEG stream pushed by `vision-engine/detector.py` (for RTSP/CCTV/MP4 or local OpenCV).
+
+### 5. Single-Origin Production Deployment (No Hardcoded Ports)
+
+When `frontend/dist` is built, FastAPI automatically serves both the React app and the API/WebSocket from one origin:
+
+```bash
+npm --prefix frontend run build
+cd fastapi-backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
+```
+
+Or deploy the included root `Dockerfile` to Railway / Render / Fly.io / Cloud Run for one automatic `https://` URL (required by browsers for `getUserMedia()` camera access on phones and remote devices). Pass `--build-arg INSTALL_YOLO=false` for a lightweight image without PyTorch/Ultralytics.
 
 ---
 
@@ -134,7 +149,7 @@ Open `http://localhost:5173`, scroll to **04 · Live Dashboard & Simulation**, a
 
 | Method / Protocol | Path | Description |
 | --- | --- | --- |
-| `GET` | `/health` | Health check & Firebase/WebSocket connection status |
+| `GET` | `/health` | Health check, YOLO availability, & Firebase/WebSocket status |
 | `GET` | `/api/traffic/live` | Fetch current intersection state |
 | `POST` | `/api/traffic/ingest` | Ingest frame telemetry from YOLOv8 vision engine |
 | `POST` | `/api/traffic/override` | Override vehicle counts, emergency triggers, camera fault, or emission weight |
@@ -142,7 +157,8 @@ Open `http://localhost:5173`, scroll to **04 · Live Dashboard & Simulation**, a
 | `GET` | `/api/traffic/alerts` | Fetch recent emergency alerts |
 | `GET` | `/api/traffic/history` | Fetch recent telemetry history snapshots |
 | `POST` | `/api/camera/frame` | Upload annotated JPEG frame from YOLOv8 vision engine |
-| `GET` | `/api/camera/status` | Check live camera stream liveness, FPS, and frame age |
+| `POST` | `/api/camera/detect` | Upload JPEG frame from any browser camera (runs YOLOv8 when installed) |
+| `GET` | `/api/camera/status` | Check live camera stream liveness, FPS, frame age, and YOLO availability |
 | `GET` | `/api/camera/stream` | Live MJPEG stream of annotated camera frames |
 | `WS` | `/ws/traffic` | Real-time WebSocket state stream |
 

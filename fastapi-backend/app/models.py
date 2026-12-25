@@ -79,6 +79,7 @@ class IntersectionStateResponse(BaseModel):
     firebaseConnected: bool
     cameraStreamActive: bool = False
     cameraStreamFps: float = 0.0
+    yoloAvailable: bool = False
     wsSupported: bool = True
     updatedAt: str
     emergencyAlert: Optional[Dict[str, Any]] = None

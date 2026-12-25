@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Car,
   Bike,
@@ -27,6 +27,8 @@ import {
   MapPin,
   Gauge,
   AlertTriangle,
+  SwitchCamera,
+  VideoOff,
 } from 'lucide-react';
 import { useTrafficStream } from '../hooks/useTrafficStream';
 import Intersection3D from './Intersection3D';
@@ -135,10 +137,14 @@ export default function LiveDemoSection({ selectedJunctionId, onSelectJunction }
     backendData,
     connected,
     transport,
+    apiBaseUrl,
     firebaseConnected,
     cameraStreamActive,
     cameraStreamFps,
+    yoloAvailable,
     cameraStreamUrl,
+    cameraDetectUrl,
+    applyBackendState,
     sendOverride,
   } = useTrafficStream(useBackend);
 
@@ -713,15 +719,19 @@ export default function LiveDemoSection({ selectedJunctionId, onSelectJunction }
             ) : viewMode === 'camera' ? (
               <LiveCameraView
                 streamUrl={cameraStreamUrl}
+                detectUrl={cameraDetectUrl}
+                apiBaseUrl={apiBaseUrl}
                 useBackend={useBackend}
                 connected={connected}
                 streamActive={cameraStreamActive}
                 streamFps={cameraStreamFps}
+                yoloAvailable={yoloAvailable}
                 activePhase={currentPhase}
                 signalState={currentSignalState}
                 remainingSeconds={currentTimer}
                 cameraFault={currentFault}
                 onConnectBackend={() => setUseBackend(true)}
+                onDetectedState={applyBackendState}
               />
             ) : (
               <Radar2DView
@@ -1286,20 +1296,212 @@ function LaneCard({ dir, lane, stats, isGreen, isYellow, onUpdateCount, onTrigge
   );
 }
 
+const LANE_ROIS_NORM = {
+  North: [
+    [0.35, 0.0],
+    [0.65, 0.0],
+    [0.65, 0.4],
+    [0.35, 0.4],
+  ],
+  East: [
+    [0.6, 0.35],
+    [1.0, 0.35],
+    [1.0, 0.65],
+    [0.6, 0.65],
+  ],
+  South: [
+    [0.35, 0.6],
+    [0.65, 0.6],
+    [0.65, 1.0],
+    [0.35, 1.0],
+  ],
+  West: [
+    [0.0, 0.35],
+    [0.4, 0.35],
+    [0.4, 0.65],
+    [0.0, 0.65],
+  ],
+};
+
+function drawDetectionOverlay(canvas, video, detections, activePhase, signalState) {
+  if (!canvas || !video) return;
+  const displayW = video.clientWidth || canvas.clientWidth;
+  const displayH = video.clientHeight || canvas.clientHeight;
+  const videoW = video.videoWidth || 0;
+  const videoH = video.videoHeight || 0;
+  if (!displayW || !displayH || !videoW || !videoH) return;
+
+  if (canvas.width !== displayW || canvas.height !== displayH) {
+    canvas.width = displayW;
+    canvas.height = displayH;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, displayW, displayH);
+
+  // Compute object-contain rendered frame rectangle so boxes align accurately
+  const videoRatio = videoW / videoH;
+  const boxRatio = displayW / displayH;
+  let drawW = displayW;
+  let drawH = displayH;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (videoRatio > boxRatio) {
+    drawH = displayW / videoRatio;
+    offsetY = (displayH - drawH) / 2;
+  } else {
+    drawW = displayH * videoRatio;
+    offsetX = (displayW - drawW) / 2;
+  }
+
+  Object.entries(LANE_ROIS_NORM).forEach(([lane, pts]) => {
+    const isActive = lane === activePhase;
+    const stroke = isActive
+      ? signalState === 'GREEN'
+        ? '#10b981'
+        : '#f59e0b'
+      : 'rgba(148, 163, 184, 0.55)';
+    ctx.beginPath();
+    pts.forEach(([nx, ny], idx) => {
+      const px = offsetX + nx * drawW;
+      const py = offsetY + ny * drawH;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = isActive ? 2.5 : 1.5;
+    ctx.stroke();
+
+    const cx = offsetX + (pts.reduce((sum, p) => sum + p[0], 0) / pts.length) * drawW;
+    const cy = offsetY + (pts.reduce((sum, p) => sum + p[1], 0) / pts.length) * drawH;
+    ctx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = stroke;
+    ctx.fillText(lane.toUpperCase(), cx, cy + 4);
+  });
+
+  detections.forEach((det) => {
+    const x = offsetX + det.x1 * drawW;
+    const y = offsetY + det.y1 * drawH;
+    const w = (det.x2 - det.x1) * drawW;
+    const h = (det.y2 - det.y1) * drawH;
+    const color = det.emergency ? '#ef4444' : '#34d399';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+
+    const text = `${det.label} (${det.lane[0]}) ${Math.round((det.conf || 0) * 100)}%`;
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'left';
+    const textW = ctx.measureText(text).width;
+    const labelY = Math.max(16, y - 4);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.8)';
+    ctx.fillRect(x, labelY - 12, textW + 8, 16);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x + 4, labelY);
+  });
+}
+
 function LiveCameraView({
   streamUrl,
+  detectUrl,
+  apiBaseUrl,
   useBackend,
   connected,
   streamActive,
   streamFps,
+  yoloAvailable,
   activePhase,
   signalState,
   remainingSeconds,
   cameraFault,
   onConnectBackend,
+  onDetectedState,
 }) {
+  const [sourceMode, setSourceMode] = useState('device');
   const [streamVersion, setStreamVersion] = useState(0);
   const [streamError, setStreamError] = useState(false);
+
+  const [deviceActive, setDeviceActive] = useState(false);
+  const [facingMode, setFacingMode] = useState('environment');
+  const [deviceError, setDeviceError] = useState('');
+  const [detections, setDetections] = useState([]);
+  const [detectFps, setDetectFps] = useState(0);
+  const [detectStatus, setDetectStatus] = useState('idle'); // idle | yolo | raw | error
+  const [detectReason, setDetectReason] = useState('');
+
+  const videoRef = useRef(null);
+  const overlayRef = useRef(null);
+  const captureRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const inFlightRef = useRef(false);
+  const lastFrameTsRef = useRef(0);
+  const activePhaseRef = useRef(activePhase);
+  const signalStateRef = useRef(signalState);
+  const detectionsRef = useRef(detections);
+
+  activePhaseRef.current = activePhase;
+  signalStateRef.current = signalState;
+  detectionsRef.current = detections;
+
+  const stopDeviceCamera = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setDeviceActive(false);
+    setDetections([]);
+    setDetectFps(0);
+    setDetectStatus('idle');
+    setDetectReason('');
+  }, []);
+
+  const startDeviceCamera = useCallback(
+    async (requestedFacing = facingMode) => {
+      setDeviceError('');
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setDeviceError(
+          typeof window !== 'undefined' && !window.isSecureContext
+            ? 'Browser camera requires HTTPS (or localhost). Open this site via https:// or a tunnel URL.'
+            : 'Camera API is not supported on this browser.'
+        );
+        return;
+      }
+
+      stopDeviceCamera();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: requestedFacing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+        mediaStreamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        setDeviceActive(true);
+      } catch (err) {
+        const name = err?.name || '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setDeviceError('Camera permission denied. Allow camera access in your browser settings and retry.');
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setDeviceError('No camera detected on this device.');
+        } else {
+          setDeviceError(err?.message || 'Unable to start device camera.');
+        }
+      }
+    },
+    [facingMode, stopDeviceCamera]
+  );
 
   useEffect(() => {
     if (streamActive) {
@@ -1307,47 +1509,346 @@ function LiveCameraView({
     }
   }, [streamActive]);
 
-  const showLiveFeed = useBackend && connected && streamActive && !streamError;
+  // Attach stream if <video> mounted after permission resolved
+  useEffect(() => {
+    if (deviceActive && videoRef.current && mediaStreamRef.current && videoRef.current.srcObject !== mediaStreamRef.current) {
+      videoRef.current.srcObject = mediaStreamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [deviceActive]);
+
+  // Stop camera cleanly on unmount or mode switch
+  useEffect(() => {
+    if (sourceMode !== 'device') {
+      stopDeviceCamera();
+    }
+  }, [sourceMode, stopDeviceCamera]);
+
+  useEffect(() => () => stopDeviceCamera(), [stopDeviceCamera]);
+
+  // Keep ROI + bounding-box canvas synchronized with live signal phase & detections
+  useEffect(() => {
+    if (!deviceActive || sourceMode !== 'device') return;
+    drawDetectionOverlay(
+      overlayRef.current,
+      videoRef.current,
+      detections,
+      activePhase,
+      signalState
+    );
+  }, [deviceActive, sourceMode, detections, activePhase, signalState]);
+
+  // Periodically send browser camera frames to POST /api/camera/detect when Live API is connected
+  useEffect(() => {
+    if (!deviceActive || sourceMode !== 'device' || !useBackend || !connected) {
+      if (deviceActive) {
+        setDetectStatus('idle');
+        setDetectFps(0);
+      }
+      return;
+    }
+
+    let disposed = false;
+    const captureCanvas = captureRef.current || document.createElement('canvas');
+    captureRef.current = captureCanvas;
+
+    const sendFrame = () => {
+      if (disposed || inFlightRef.current) return;
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+
+      const maxWidth = 640;
+      const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+      const targetW = Math.max(1, Math.round(video.videoWidth * scale));
+      const targetH = Math.max(1, Math.round(video.videoHeight * scale));
+      if (captureCanvas.width !== targetW || captureCanvas.height !== targetH) {
+        captureCanvas.width = targetW;
+        captureCanvas.height = targetH;
+      }
+
+      const ctx = captureCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, targetW, targetH);
+
+      inFlightRef.current = true;
+      captureCanvas.toBlob(
+        async (blob) => {
+          if (!blob || disposed) {
+            inFlightRef.current = false;
+            return;
+          }
+          try {
+            const res = await fetch(detectUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'image/jpeg' },
+              body: blob,
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (disposed) return;
+
+            const now = performance.now();
+            if (lastFrameTsRef.current > 0) {
+              const dt = (now - lastFrameTsRef.current) / 1000;
+              if (dt > 0.01) {
+                const instFps = Math.min(30, 1 / dt);
+                setDetectFps((prev) => (prev === 0 ? instFps : prev * 0.7 + instFps * 0.3));
+              }
+            }
+            lastFrameTsRef.current = now;
+
+            if (data.detected) {
+              setDetectStatus('yolo');
+              setDetectReason('');
+              setDetections(Array.isArray(data.detections) ? data.detections : []);
+              if (data.state && onDetectedState) {
+                onDetectedState(data.state);
+              }
+            } else {
+              setDetectStatus('raw');
+              setDetectReason(data.reason || '');
+              setDetections([]);
+            }
+          } catch (err) {
+            if (!disposed) {
+              setDetectStatus('error');
+              setDetectReason(err?.message || 'Upload failed');
+            }
+          } finally {
+            inFlightRef.current = false;
+            if (!disposed) {
+              drawDetectionOverlay(
+                overlayRef.current,
+                videoRef.current,
+                detectionsRef.current,
+                activePhaseRef.current,
+                signalStateRef.current
+              );
+            }
+          }
+        },
+        'image/jpeg',
+        0.72
+      );
+    };
+
+    const timer = setInterval(sendFrame, 220);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      inFlightRef.current = false;
+      lastFrameTsRef.current = 0;
+    };
+  }, [deviceActive, sourceMode, useBackend, connected, detectUrl, onDetectedState]);
+
+  const handleFlipCamera = () => {
+    const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
+    setFacingMode(nextFacing);
+    if (deviceActive) {
+      startDeviceCamera(nextFacing);
+    }
+  };
+
+  const showServerFeed =
+    sourceMode === 'server' && useBackend && connected && streamActive && !streamError;
+  const displayHost = apiBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
+
+  const statusText =
+    sourceMode === 'device'
+      ? deviceActive
+        ? detectStatus === 'yolo'
+          ? `DEVICE CAM · YOLOv8 · ${detectFps.toFixed(1)} FPS`
+          : detectStatus === 'raw'
+            ? `DEVICE CAM · STREAMING (${detectFps.toFixed(1)} FPS)`
+            : detectStatus === 'error'
+              ? 'DEVICE CAM · BACKEND ERROR'
+              : 'DEVICE CAM · LOCAL PREVIEW'
+        : 'DEVICE CAMERA READY'
+      : showServerFeed
+        ? `SERVER FEED · ${streamFps.toFixed(1)} FPS`
+        : useBackend && connected
+          ? 'WAITING FOR SERVER FEED'
+          : 'LIVE API DISCONNECTED';
+
+  const statusDotClass =
+    sourceMode === 'device'
+      ? deviceActive
+        ? detectStatus === 'error'
+          ? 'bg-red-500'
+          : 'bg-emerald-400 animate-pulse'
+        : 'bg-sky-400'
+      : showServerFeed
+        ? 'bg-emerald-400 animate-pulse'
+        : useBackend && connected
+          ? 'bg-amber-400'
+          : 'bg-slate-500';
 
   return (
     <div className="relative h-[490px] sm:h-[520px] rounded-2xl bg-[#0b101b] border border-white/10 overflow-hidden flex items-center justify-center">
-      <div className="absolute top-3 left-3 z-20 rounded-xl bg-slate-950/85 border border-white/15 px-3 py-1.5 font-mono text-[11px] text-slate-200 flex items-center gap-2">
-        <span
-          className={`w-2 h-2 rounded-full ${
-            showLiveFeed
-              ? 'bg-emerald-400 animate-pulse'
-              : useBackend && connected
-                ? 'bg-amber-400'
-                : 'bg-slate-500'
-          }`}
-        />
-        {showLiveFeed
-          ? `LIVE CAMERA · ${streamFps.toFixed(1)} FPS`
-          : useBackend && connected
-            ? 'WAITING FOR VIDEO FEED'
-            : 'LIVE API DISCONNECTED'}
+      <div className="absolute top-3 left-3 z-20 rounded-xl bg-slate-950/85 border border-white/15 px-3 py-1.5 font-mono text-[11px] text-slate-200 flex items-center gap-2 max-w-[60%] truncate">
+        <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
+        <span className="truncate">{statusText}</span>
       </div>
 
-      {useBackend && connected && (
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-slate-950/85 border border-white/15 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
-            {activePhase} {signalState} · {remainingSeconds}s
-          </span>
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+        <div className="inline-flex rounded-xl bg-slate-950/85 border border-white/15 p-0.5 font-mono text-[10px]">
+          <button
+            type="button"
+            onClick={() => setSourceMode('device')}
+            className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+              sourceMode === 'device'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            Device Cam
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceMode('server')}
+            className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+              sourceMode === 'server'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            Server Feed
+          </button>
+        </div>
+
+        {sourceMode === 'device' && deviceActive && (
+          <>
+            <button
+              type="button"
+              onClick={handleFlipCamera}
+              title="Switch front/back camera"
+              className="inline-flex items-center justify-center rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 p-1.5 text-slate-200 cursor-pointer"
+            >
+              <SwitchCamera className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={stopDeviceCamera}
+              title="Stop camera"
+              className="inline-flex items-center justify-center rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 p-1.5 text-red-200 cursor-pointer"
+            >
+              <VideoOff className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
+
+        {sourceMode === 'server' && useBackend && connected && (
           <button
             type="button"
             onClick={() => {
               setStreamError(false);
               setStreamVersion((v) => v + 1);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 px-2.5 py-1.5 font-mono text-[10px] text-slate-200 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
             Reconnect
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
-      {showLiveFeed ? (
+      {sourceMode === 'device' ? (
+        deviceActive ? (
+          <>
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-contain bg-black"
+            />
+            <canvas
+              ref={overlayRef}
+              className="pointer-events-none absolute inset-0 w-full h-full"
+            />
+            <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
+              <span className="rounded-xl bg-slate-950/85 border border-white/15 px-2.5 py-1 font-mono text-[10px] text-slate-200">
+                {activePhase} {signalState} · {remainingSeconds}s
+                {detectStatus === 'yolo' ? ` · ${detections.length} objects` : ''}
+              </span>
+              {!useBackend || !connected ? (
+                <button
+                  type="button"
+                  onClick={onConnectBackend}
+                  className="rounded-xl bg-emerald-500/90 hover:bg-emerald-400 text-slate-950 px-3 py-1 font-mono text-[10px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Wifi className="w-3 h-3" />
+                  Connect Live API for YOLOv8
+                </button>
+              ) : detectStatus === 'raw' ? (
+                <span className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 font-mono text-[10px] text-amber-200">
+                  {yoloAvailable
+                    ? 'Waiting for first detection'
+                    : 'Server YOLO not installed · streaming raw feed'}
+                </span>
+              ) : detectStatus === 'error' && detectReason ? (
+                <span className="rounded-xl bg-red-500/20 border border-red-400/40 px-2.5 py-1 font-mono text-[10px] text-red-200">
+                  {detectReason}
+                </span>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <div className="max-w-lg w-full mx-4 rounded-2xl bg-slate-950/90 border border-white/10 p-5 sm:p-6 space-y-4 text-left">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 shrink-0">
+                <Camera className="w-5 h-5" />
+              </span>
+              <div>
+                <h4 className="font-display font-bold text-white text-sm sm:text-base">
+                  Stream directly from this device&apos;s camera
+                </h4>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Works on any phone, tablet, or laptop browser—no Python script or port changes needed on this device.
+                </p>
+              </div>
+            </div>
+
+            {deviceError && (
+              <div className="rounded-xl bg-red-500/10 border border-red-400/35 p-3 font-mono text-[11px] text-red-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{deviceError}</span>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-slate-900/90 border border-white/10 p-3 font-mono text-[11px] text-slate-300 space-y-1">
+              <p>
+                API origin: <span className="text-emerald-300 break-all">{displayHost}</span>
+              </p>
+              <p className="text-slate-400">
+                {useBackend && connected
+                  ? yoloAvailable
+                    ? 'Live API connected · Server YOLOv8 ready for real-time lane detection.'
+                    : 'Live API connected · Raw stream ready (install requirements-vision.txt for server YOLOv8).'
+                  : 'Starts local camera preview immediately. Connect Live API for YOLOv8 detection & signal sync.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => startDeviceCamera(facingMode)}
+                className="btn-mint px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Start Device Camera
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceMode('server')}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-white/15 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08] cursor-pointer"
+              >
+                Use Server Feed
+              </button>
+            </div>
+          </div>
+        )
+      ) : showServerFeed ? (
         <img
           key={streamVersion}
           src={`${streamUrl}?v=${streamVersion}`}
@@ -1364,13 +1865,13 @@ function LiveCameraView({
             <div>
               <h4 className="font-display font-bold text-white text-sm sm:text-base">
                 {!useBackend
-                  ? 'Connect Live API to view your camera'
+                  ? 'Connect Live API to view server camera feed'
                   : !connected
                     ? 'FastAPI backend not reachable'
                     : 'Waiting for YOLOv8 camera stream'}
               </h4>
               <p className="text-xs text-slate-400 mt-0.5">
-                Streams annotated 4-way intersection detections (North / East / South / West) directly from your webcam or phone camera.
+                Use this mode for fixed RTSP/CCTV streams or a local OpenCV runner pushing frames to <code className="text-slate-300">/api/camera/frame</code>.
               </p>
             </div>
           </div>
@@ -1379,11 +1880,11 @@ function LiveCameraView({
             <div className="rounded-xl bg-slate-900/90 border border-white/10 p-3 space-y-1">
               <p className="text-slate-400">1. Start FastAPI backend</p>
               <code className="block text-emerald-300 break-all">
-                cd fastapi-backend &amp;&amp; .venv/bin/uvicorn app.main:app --reload --port 8000
+                cd fastapi-backend &amp;&amp; .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
               </code>
             </div>
             <div className="rounded-xl bg-slate-900/90 border border-white/10 p-3 space-y-1">
-              <p className="text-slate-400">2. Start YOLOv8 webcam stream (use --list-cameras to find phone/USB index)</p>
+              <p className="text-slate-400">2. Start YOLOv8 stream (use --list-cameras for USB/phone index)</p>
               <code className="block text-emerald-300 break-all">
                 cd vision-engine &amp;&amp; .venv/bin/python detector.py --source 0 --show
               </code>
@@ -1391,30 +1892,39 @@ function LiveCameraView({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            {!useBackend ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {!useBackend ? (
+                <button
+                  type="button"
+                  onClick={onConnectBackend}
+                  className="btn-mint px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  <Wifi className="w-3.5 h-3.5" />
+                  Connect Live API
+                </button>
+              ) : (
+                <span className="font-mono text-[11px] text-amber-300 inline-flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 animate-pulse" />
+                  {connected ? 'Listening on /api/camera/stream' : `Retrying ${displayHost}`}
+                </span>
+              )}
               <button
                 type="button"
-                onClick={onConnectBackend}
-                className="btn-mint px-4 py-2 rounded-xl text-xs font-bold"
+                onClick={() => setSourceMode('device')}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-white/15 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08] cursor-pointer"
               >
-                <Wifi className="w-3.5 h-3.5" />
-                Connect Live API
+                Use Device Cam
               </button>
-            ) : (
-              <span className="font-mono text-[11px] text-amber-300 inline-flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 animate-pulse" />
-                {connected ? 'Listening on /api/camera/stream' : 'Retrying http://localhost:8000'}
-              </span>
-            )}
+            </div>
             <span className="font-mono text-[10px] text-slate-500">
-              Supports webcam, Continuity Camera, USB, RTSP, MP4
+              RTSP, MP4, USB, Continuity Cam
             </span>
           </div>
         </div>
       )}
 
-      {showLiveFeed && cameraFault !== 'NORMAL' && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-slate-950/90 border border-amber-400/50 px-4 py-2 font-mono text-xs text-amber-300 inline-flex items-center gap-2">
+      {(showServerFeed || (sourceMode === 'device' && deviceActive)) && cameraFault !== 'NORMAL' && (
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-slate-950/90 border border-amber-400/50 px-4 py-2 font-mono text-xs text-amber-300 inline-flex items-center gap-2 whitespace-nowrap">
           <AlertTriangle className="w-4 h-4" />
           {cameraFault} — 30s FAILSAFE ACTIVE
         </div>

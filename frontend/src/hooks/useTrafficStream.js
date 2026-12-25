@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 
-const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const CONFIGURED_API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const BASE_URL =
+  CONFIGURED_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
 const API_BASE = `${BASE_URL}/api/traffic`;
 const CAMERA_STREAM_URL = `${BASE_URL}/api/camera/stream`;
-const WS_URL = `${BASE_URL.replace(/^http/i, 'ws')}/ws/traffic`;
+const CAMERA_DETECT_URL = `${BASE_URL}/api/camera/detect`;
+const WS_URL = BASE_URL ? `${BASE_URL.replace(/^http/i, 'ws')}/ws/traffic` : '';
 const FIREBASE_DB_URL = (import.meta.env.VITE_FIREBASE_DATABASE_URL || '').replace(/\/+$/, '');
 
 export function useTrafficStream(isLiveBackend) {
@@ -30,7 +33,7 @@ export function useTrafficStream(isLiveBackend) {
     };
 
     const connectWebSocket = () => {
-      if (wsAttempted || isDisposed) return;
+      if (wsAttempted || isDisposed || !WS_URL) return;
       wsAttempted = true;
       try {
         ws = new WebSocket(WS_URL);
@@ -134,14 +137,22 @@ export function useTrafficStream(isLiveBackend) {
     }
   }, []);
 
+  const applyBackendState = useCallback((state) => {
+    if (state) setBackendData(state);
+  }, []);
+
   return {
     backendData,
     connected,
     transport,
+    apiBaseUrl: BASE_URL,
     firebaseConnected: Boolean(backendData?.firebaseConnected),
     cameraStreamActive: Boolean(connected && backendData?.cameraStreamActive),
     cameraStreamFps: Number(backendData?.cameraStreamFps || 0),
+    yoloAvailable: Boolean(backendData?.yoloAvailable),
     cameraStreamUrl: CAMERA_STREAM_URL,
+    cameraDetectUrl: CAMERA_DETECT_URL,
+    applyBackendState,
     sendOverride,
   };
 }
